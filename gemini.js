@@ -28,7 +28,7 @@ const Gemini = (() => {
       const d = await call(`${API}/${m}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': key(), 'Content-Type': 'application/json' }, body });
       const text = (d.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
       if (!text.trim()) throw bad('other', 'leere Antwort');
-      return { text };
+      return { text, model: m };
     } catch (e) { last = e; if (e.code !== 'quota' && e.code !== 'busy') break; }
     throw last;
   }

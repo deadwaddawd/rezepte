@@ -16,7 +16,7 @@ Zubereitung:
 1. Erster Schritt.
 2. Zweiter Schritt.
 
-Lass Portionen oder Dauer weg, wenn sie nicht auf dem Foto stehen. Eine Zutat pro Zeile. Erfinde nichts dazu. Setze jedes Wort und jede Menge, bei der du dir nicht sicher bist, in doppelte runde Klammern, zum Beispiel ((250 g)) Mehl.`;
+Lass Portionen oder Dauer weg, wenn sie nicht auf dem Foto stehen. Eine Zutat pro Zeile. Erfinde nichts dazu und übersetze nichts. Setze jedes Wort und jede Menge, bei der du dir nicht sicher bist, in doppelte runde Klammern, zum Beispiel ((250 g)) Mehl.`;
 const PLACES = `\n\nSchreibe danach eine Zeile „Stellen:“ und darunter für jede Klammer, in derselben Reihenfolge, wo sie auf dem Foto steht, als [ymin, xmin, ymax, xmax] mit Werten von 0 bis 1000.`;
 const GERR = { key: 'Google nimmt den Schlüssel nicht an. Bitte prüfe ihn.', quota: 'Das Gratis-Kontingent bei Google ist gerade aufgebraucht. Versuch es später noch mal.', busy: 'Gemini ist gerade nicht erreichbar. Versuch es später noch mal.', net: 'Keine Verbindung zu Google.', not_granted: 'Claude darf hier nicht lesen.', rate_limited: 'Dein Claude-Kontingent ist gerade aufgebraucht. Versuch es später noch mal.', session_expired: 'Bitte melde dich neu bei Claude an.' };
 let ai = null;
@@ -83,7 +83,9 @@ function settings() {
   app.innerHTML = `<div class="wrap page"><div class="top"><button class="link" id="b">Zurück</button></div><h1>Einstellungen</h1>
   ${Gemini.usable ? `<section class="sec"><h2>Handschrift lesen</h2>${Gemini.key() ? '<p>Gemini ist eingerichtet. Handschrift und schlecht lesbare Fotos schickt die App an Google, klar Gedrucktes liest sie selbst.</p><button class="second" id="gdel">Schlüssel entfernen</button>'
     : '<p>Mit einem eigenen Schlüssel aus <a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> liest Gemini handgeschriebene Rezepte. In der Gratisstufe darf Google die Fotos zur Verbesserung seiner Produkte nutzen.</p><label class="f" for="gkey">Gemini-Schlüssel</label><input class="t" id="gkey" type="password" autocomplete="off" spellcheck="false"><p id="gmsg" role="status">Er bleibt in diesem Browser und kommt nicht in die Sicherung.</p><button class="main" id="gsave">Prüfen und speichern</button>'}</section>` : ''}
-  <section class="sec"><h2>Sicherung</h2><p>${store.shared ? 'Deine Rezepte liegen in dieser Seite und sind auf jedem Gerät da, auf dem du sie öffnest.' : 'Deine Rezepte liegen nur in diesem Browser. Lade ab und zu eine Sicherung herunter, dann gehen sie nicht verloren.'}</p><div class="row">${all.length ? '<button class="second" id="save">Herunterladen</button>' : ''}<button class="second" id="load">Einlesen</button></div></section></div>`;
+  <section class="sec"><h2>Sicherung</h2><p>${store.shared ? 'Deine Rezepte liegen in dieser Seite und sind auf jedem Gerät da, auf dem du sie öffnest.' : 'Deine Rezepte liegen nur in diesem Browser. Lade ab und zu eine Sicherung herunter, dann gehen sie nicht verloren.'}</p><div class="row">${all.length ? '<button class="second" id="save">Herunterladen</button>' : ''}<button class="second" id="load">Einlesen</button></div></section>
+  <section class="sec"><h2>Testmodus</h2><p>Zeigt an Beispielen, wie gut die App Handschrift liest und wo sie unsicher ist.</p><button class="second" id="dev">Testmodus öffnen</button></section></div>`;
+  $('#dev').onclick = () => go('test');
   $('#b').onclick = () => go(hand && draft ? 'bearbeiten' : 'liste');
   if ($('#gsave')) $('#gsave').onclick = async e => {
     const v = $('#gkey').value.trim(), m = $('#gmsg'); if (!v) return $('#gkey').focus();
@@ -386,10 +388,10 @@ $('#restore').onchange = async e => {
 function route() {
   const h = location.hash.slice(1), was = shown; if (busy && h !== 'bearbeiten') return;
   if (was === 'liste') pos = scrollY;
-  shown = /^[rk]-/.test(h) || ['bearbeiten', 'foto', 'einstellungen'].includes(h) ? h : 'liste';
+  shown = /^[rk]-/.test(h) || ['bearbeiten', 'foto', 'einstellungen', 'test'].includes(h) ? h : 'liste';
   document.body.className = shown === 'foto' ? 'dark' : '';
   if (!h.startsWith('k-')) { lock?.release?.(); lock = null; }
-  if (h.startsWith('r-')) view(h.slice(2)); else if (h.startsWith('k-')) cook(h.slice(2)); else if (h === 'bearbeiten') edit(); else if (h === 'foto') photo(); else if (h === 'einstellungen') settings(); else home();
+  if (h.startsWith('r-')) view(h.slice(2)); else if (h.startsWith('k-')) cook(h.slice(2)); else if (h === 'bearbeiten') edit(); else if (h === 'foto') photo(); else if (h === 'einstellungen') settings(); else if (h === 'test') Dev.show(app, { sureFrom, TASK, PLACES, reader, aiName, why, esc, html, go, toast }); else home();
   if (was !== shown) scrollTo(0, shown === 'liste' ? pos : 0);
 }
 function problem(e) {

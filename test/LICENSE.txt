@@ -1,0 +1,3 @@
+Die Bilder in diesem Ordner sind nicht Teil des App-Codes. Urheber, Quelle und Lizenz jedes Bildes stehen in liste.json.
+CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
+Die Abschriften ("truth") wurden von Hand für die Tests erstellt.
