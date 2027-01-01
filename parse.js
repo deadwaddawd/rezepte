@@ -206,7 +206,17 @@
     return steps.map((s, i) => { const { title, tasks } = split(s); return { title, tasks: tasks.map(text => { const has = finder(clean(text)), use = by[i].filter(n => !used.has(n) && nouns(lines[n]).some(w => has(stem(plain(w))))); use.forEach(n => used.add(n)); return { text, use }; }) }; });
   }
   // „Butter schaumig rühren“ wird „160 g Butter schaumig rühren“, aber nur wo der Satz richtig bleibt. Sonst kommt die Zutat darunter
+  const SPANNE = NUM + '(?:\\s*[-–]\\s*' + NUM + ')?';
+  const AMOUNT = new RegExp('(?<![\\d.,\\/½¼¾⅓⅔⅛-])(?<!\\b(?:je|jeweils|à)\\s)(' + SPANNE + ')(?=\\s*(?:g|kg|ml|cl|l|Gramm|Liter|EL|TL|Esslöffel|Teelöffel|Tassen?|Becher|Päckchen|Prisen?|Messerspitzen?|Dosen?|Zehen?|Scheiben?|Bund)(?![a-zäöüß-])(?!\\s+(?:Topf|Form|Schüssel)))', 'g');
+  // Mengen, die im Satz selbst stehen, wachsen mit den Portionen mit. „je 80 g“ bleibt, das ist eine Größe pro Stück
+  function rescale(text, f, lines = []) {
+    if (f === 1) return text; let t = text.replace(AMOUNT, m => scale(m, f));
+    for (const l of lines) { const m = new RegExp('^(' + SPANNE + ')\\s+([A-ZÄÖÜ][a-zäöüß]+)$').exec(l.trim()); if (m && !UNITS.test(m[2])) t = t.replace(new RegExp('(?<![\\d.,\\/½¼¾⅓⅔⅛-])' + m[1].replace(/[.]/g, '\\.') + '(?=\\s+' + m[2] + '(?![a-zäöüß]))'), n => scale(n, f)); }
+    return t;
+  }
   function weave(text, line) {
+    const noun = line.replace(/\s*\([^)]*\)/g, '').trim().split(/\s+/).pop(), own = /^[A-ZÄÖÜ]/.test(noun) && new RegExp('(?<![\\d\\/.,-])' + SPANNE + '\\s*(?:(?!Min|Std|Stund|Sek|Grad|Uhr|Mal)[A-Za-zÄÖÜäöüß]+\\s+)?' + noun.replace(/[^A-Za-zÄÖÜäöüß-]/g, '') + '(?![a-zäöüß-])').exec(text);
+    if (own) return text.slice(0, own.index) + '\uE002' + own[0] + '\uE003' + text.slice(own.index + own[0].length); // die Menge steht schon im Satz
     const short = line.replace(/\s*\([^)]*\)/g, '').trim(), w = short.split(/\s+/).pop(); if (!/^[\d½¼¾⅓⅔⅛]/.test(short) || !/^[A-ZÄÖÜ]/.test(w)) return null;
     const m = new RegExp('(^|(?:^|\\s)(?:und|oder|sowie|dann|danach|mit)\\s|,\\s)' + w.replace(/[^A-Za-zÄÖÜäöüß-]/g, '\\$&') + '(?![a-zäöüß-])').exec(text); if (!m) return null;
     const at = m.index + m[1].length; return text.slice(0, at) + '\uE002' + short + '\uE003' + text.slice(at + w.length);
@@ -218,5 +228,5 @@
     for (const [c, r] of [['Backen', /kuchen|torte|platzchen|kekse|muffin|brot|brotchen|geback|waffel|streusel|stollen|zopf/], ['Suppe & Salat', /suppe|salat|eintopf|bruhe/], ['Nachtisch', /pudding|creme|eis$|mousse|tiramisu|kompott|dessert/], ['Frühstück', /musli|porridge|marmelade|fruhstuck/], ['Getränk', /saft|smoothie|punsch|likor|limonade|tee$/], ['Hauptgericht', /auflauf|braten|gulasch|nudel|spaghetti|lasagne|pizza|schnitzel|curry|pfanne|risotto|linsen|fisch|rouladen|spatzle|pfannkuchen/]]) if (r.test(t)) return c;
     return '';
   }
-  root.Rezept = { parse, scale, clean, spots, settle, place, answer, minutes, needs, plan, split, tasks, weave, tools, guess, SPOT };
+  root.Rezept = { parse, scale, clean, spots, settle, place, answer, minutes, needs, plan, split, tasks, weave, rescale, tools, guess, SPOT };
 })(typeof self !== 'undefined' ? self : globalThis);
