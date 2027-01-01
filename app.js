@@ -1,10 +1,10 @@
 {
-const $ = s => document.querySelector(s), app = $('#app');
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const norm = s => String(s || '').toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const { clean, spots, settle, scale } = Rezept;
 const CATS = ['Hauptgericht', 'Suppe & Salat', 'Beilage', 'Backen', 'Nachtisch', 'Frühstück', 'Getränk', 'Sonstiges'];
-const snap = matchMedia('(pointer:coarse)').matches ? 'Rezept fotografieren' : 'Rezeptfoto auswählen';
-const TASK = `Lies das handgeschriebene Rezept auf dem Foto und schreibe es ab. Antworte nur mit dem Rezept als einfachem Text in genau dieser Form, ohne Einleitung und ohne Formatierung:
+const TASK = `Lies das Rezept auf dem Foto und schreibe es ab. Antworte nur mit dem Rezept als einfachem Text in genau dieser Form, ohne Einleitung und ohne Formatierung:
 
 Name des Rezepts
 Für 4 Portionen
@@ -16,12 +16,17 @@ Zubereitung:
 1. Erster Schritt.
 2. Zweiter Schritt.
 
-Lass Portionen oder Dauer weg, wenn sie nicht auf dem Foto stehen. Eine Zutat pro Zeile. Erfinde nichts dazu. Schreibe [?] hinter jedes Wort und jede Menge, bei der du dir nicht sicher bist.`;
+Lass Portionen oder Dauer weg, wenn sie nicht auf dem Foto stehen. Eine Zutat pro Zeile. Erfinde nichts dazu. Setze jedes Wort und jede Menge, bei der du dir nicht sicher bist, in doppelte runde Klammern, zum Beispiel ((250 g)) Mehl.`;
+const PLACES = `\n\nSchreibe danach eine Zeile „Stellen:“ und darunter für jede Klammer, in derselben Reihenfolge, wo sie auf dem Foto steht, als [ymin, xmin, ymax, xmax] mit Werten von 0 bis 1000.`;
+const GERR = { key: 'Google nimmt den Schlüssel nicht an. Bitte prüfe ihn.', quota: 'Das Gratis-Kontingent bei Google ist gerade aufgebraucht. Versuch es später noch mal.', busy: 'Gemini ist gerade nicht erreichbar. Versuch es später noch mal.', net: 'Keine Verbindung zu Google.', not_granted: 'Claude darf hier nicht lesen.', rate_limited: 'Dein Claude-Kontingent ist gerade aufgebraucht. Versuch es später noch mal.', session_expired: 'Bitte melde dich neu bei Claude an.' };
 let ai = null;
 const reader = () => Gemini.usable ? (Gemini.key() ? Gemini.read : null) : ai, aiName = Gemini.usable ? 'Gemini' : 'Claude';
 const mem = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
-let store, all = null, q = '', cat = '', draft = mem.get('entwurf'), shown = '', hand = null, busy = false, pos = 0;
-const ticks = {}, portions = {};
+let store, all = null, q = '', cat = '', draft = mem.get('entwurf'), shown = '', hand = null, busy = false, pos = 0, spot = null, raw = {}, lock;
+const ticks = {}, portions = {}, at = {};
+const html = s => esc(s).replace(Rezept.SPOT, (m, c, t) => `<mark data-n="${c.charCodeAt(0) - 0xE100}">${t}</mark>`);
+const lines = s => String(s || '').split('\n').filter(x => clean(x).trim()), paras = s => String(s || '').split(/\n\s*\n/).filter(x => clean(x).trim());
+const count = n => n + (n == 1 ? ' Portion' : ' Portionen');
 
 // ---------- Hinweisleiste mit Rückgängig
 let tt, expire;
@@ -34,174 +39,284 @@ function toast(text, label, fn, late) {
 }
 const fail = (what, e) => { console.error(e); toast(what); };
 const go = h => { if (location.hash.slice(1) === h) route(); else location.hash = h; };
-async function pics(root = app) { for (const i of root.querySelectorAll('img[data-p]')) { const id = i.dataset.p; i.onerror = () => { i.hidden = true; }; store.url(id).then(u => { i.src = u; }, () => { i.hidden = true; }); } }
+function pics() { for (const i of $$('img[data-p]')) { i.onerror = () => { i.hidden = true; }; store.url(i.dataset.p).then(u => { i.src = u; }, () => { i.hidden = true; }); } }
 
-// ---------- Liste
+// ---------- Liste und Suche
 function hits() {
   const w = norm(q).split(/\s+/).filter(Boolean);
-  return all.filter(r => !cat || r.cat === cat)
-    .map(r => ({ r, t: norm(r.title), a: norm([r.title, r.cat, r.ingredients, r.steps].join(' ')) }))
-    .filter(x => w.every(k => x.a.includes(k)))
-    .sort((x, y) => (w.length ? w.every(k => y.t.includes(k)) - w.every(k => x.t.includes(k)) : 0) || x.r.title.localeCompare(y.r.title, 'de')).map(x => x.r);
+  return all.filter(r => !cat || r.cat === cat).map(r => {
+    const t = norm(clean(r.title)), ing = lines(clean(r.ingredients)), a = norm(clean([r.title, r.cat, r.ingredients, r.steps].join(' ')));
+    return { r, a, inTitle: w.every(k => t.includes(k)), why: w.length ? ing.find(l => w.some(k => norm(l).includes(k) && !t.includes(k))) : '' };
+  }).filter(x => w.every(k => x.a.includes(k))).sort((x, y) => (w.length ? y.inTitle - x.inTitle : 0) || clean(x.r.title).localeCompare(clean(y.r.title), 'de'));
 }
-const line = r => [r.cat, r.time, r.servings && r.servings + (r.servings == 1 ? ' Portion' : ' Portionen')].filter(Boolean).map(esc).join(', ');
+// Fundstelle hervorheben. ä und a zählen gleich, deshalb Zeichen für Zeichen vergleichen
+function lit(text) {
+  const w = norm(q).split(/\s+/).filter(Boolean), ch = [...text.normalize('NFC')], n = []; ch.forEach((c, i) => { for (const x of norm(c)) n.push([x, i]); });
+  const s = n.map(x => x[0]).join(''), on = new Set();
+  for (const k of w) for (let i = s.indexOf(k); i >= 0; i = s.indexOf(k, i + 1)) for (let j = i; j < i + k.length; j++) on.add(n[j][1]);
+  return ch.map((c, i) => (on.has(i) && !on.has(i - 1) ? '<mark>' : '') + esc(c) + (on.has(i) && !on.has(i + 1) ? '</mark>' : '')).join('');
+}
+const info = r => [r.cat, r.time, r.servings && count(r.servings)].filter(Boolean).map(esc).join(', ');
 function items() {
   const h = hits();
-  $('#list').innerHTML = h.map(r => `<li><a href="#r-${esc(r.id)}"><div><h2>${esc(r.title)}</h2><p>${line(r)}</p></div>${r.photos?.[0] ? `<img data-p="${esc(r.photos[0])}" alt="" loading="lazy">` : ''}</a></li>`).join('')
-    || `<li><p class="load">Kein Rezept gefunden.<br><button class="link" id="reset">Alle Rezepte zeigen</button></p></li>`;
+  $('#list').innerHTML = (q.trim() && h.length ? `<li class="n">${h.length} ${h.length === 1 ? 'Rezept' : 'Rezepte'}</li>` : '') + h.map(({ r, why }) => `<li><a href="#r-${esc(r.id)}"><h2>${esc(clean(r.title))}</h2><p>${why ? 'mit ' + lit(why) : info(r)}</p></a></li>`).join('')
+    || `<li class="n">Kein Rezept gefunden.<br><button class="link" id="reset">Alle Rezepte zeigen</button></li>`;
   if ($('#reset')) $('#reset').onclick = () => { q = cat = ''; home(); };
-  pics($('#list'));
 }
 function home() {
   const have = CATS.filter(c => all.some(r => r.cat === c));
   if (cat && !have.includes(cat)) cat = '';
-  app.innerHTML = `<header class="cloth"><div class="wrap"><h1>Meine Rezepte</h1>${all.length ? `<input id="q" type="search" aria-label="Rezepte durchsuchen" placeholder="Suchen, auch nach Zutaten" value="${esc(q)}">` : ''}</div></header>
-  <div class="wrap">${draft ? `<div class="note"><p><b>${esc(draft.title || 'Neues Rezept')}</b> ist noch nicht gespeichert.</p><button class="link" id="cont">Weiter bearbeiten</button> <button class="link" id="drop">Verwerfen</button></div>` : ''}
-  ${all.length ? `${have.length > 1 ? `<div class="cats">${['', ...have].map(c => `<button data-c="${esc(c)}" aria-pressed="${c === cat}">${esc(c || 'Alle')}</button>`).join('')}</div>` : ''}<ul class="list" id="list"></ul>`
-    : `<div class="empty"><div class="sheet" aria-hidden="true">Omas Rezepte<i></i><i style="width:70%"></i><i style="width:85%"></i></div><h2>Fotografiere dein erstes Rezept</h2><p>Der Text wird erkannt, du prüfst ihn kurz, und das Rezept ist gespeichert.</p></div>`}
-  <div style="margin:-90px 0 110px">${Gemini.usable ? `<details id="gem"><summary>Gemini einrichten</summary>${Gemini.key() ? '<p>Der Schlüssel ist gespeichert. Handschrift liest jetzt Gemini.</p><button class="second" id="gdel">Schlüssel entfernen</button>' : '<p>Mit einem eigenen Schlüssel aus <a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> liest die App Handschrift direkt. Er bleibt in diesem Browser und kommt nicht in die Sicherung.</p><label class="f" for="gkey">Gemini-Schlüssel</label><input class="t" id="gkey" type="password" autocomplete="off" spellcheck="false"><p id="gmsg" role="status"></p><button class="second" id="gsave">Prüfen und speichern</button>'}</details>` : ''}<details><summary>Sicherung und Speicherort</summary><p>${store.shared ? 'Deine Rezepte liegen in dieser Seite und sind auf jedem Gerät da, auf dem du sie öffnest.' : 'Deine Rezepte liegen nur in diesem Browser auf diesem Gerät. Lade ab und zu eine Sicherung herunter.'}</p>${all.length ? '<button class="second" id="save">Sicherung herunterladen</button> ' : ''}<button class="second" id="load">Sicherung einlesen</button></details></div></div>
-  <div class="bar"><div><button class="main" id="photo">${snap}</button><button class="second" id="type">Eintippen</button></div></div>`;
+  app.innerHTML = `<div class="wrap page"><div class="top"><span></span><button class="link" id="set">Einstellungen</button></div><h1>Meine Rezepte</h1>
+  ${draft ? `<div class="note"><p><b>${esc(clean(draft.title) || 'Neues Rezept')}</b> ist noch nicht gespeichert.</p><button class="link" id="cont">Weiter bearbeiten</button> <button class="link" id="drop">Verwerfen</button></div>` : ''}
+  ${all.length ? `<input id="q" type="search" aria-label="Rezepte durchsuchen" placeholder="Name oder Zutat suchen" value="${esc(q)}">${have.length > 1 ? `<div class="cats">${['', ...have].map(c => `<button data-c="${esc(c)}" aria-pressed="${c === cat}">${esc(c || 'Alle')}</button>`).join('')}</div>` : ''}<ul class="list" id="list"></ul>`
+    : `<div class="empty"><h2>Fotografiere dein erstes Rezept</h2><p>Die App liest den Text, du prüfst kurz die unsicheren Stellen, fertig.</p></div>`}
+  <button class="link" id="type">Ohne Foto eintippen</button></div>
+  <div class="bar"><div><button class="main" id="photo">Neues Rezept</button></div></div>`;
   if (all.length) { items(); $('#q').oninput = e => { q = e.target.value; items(); }; }
-  app.querySelectorAll('.cats button').forEach(b => b.onclick = () => { cat = b.dataset.c; app.querySelectorAll('.cats button').forEach(x => x.setAttribute('aria-pressed', x === b)); items(); });
-  $('#photo').onclick = () => pick(); $('#type').onclick = () => begin();
-  if (draft) { $('#cont').onclick = () => go('bearbeiten'); $('#drop').onclick = () => discard(); }
+  for (const b of $$('.cats button')) b.onclick = () => { cat = b.dataset.c; $$('.cats button').forEach(x => x.setAttribute('aria-pressed', x === b)); items(); };
+  $('#photo').onclick = pick; $('#type').onclick = () => begin(); $('#set').onclick = () => go('einstellungen');
+  if (draft) { $('#cont').onclick = () => go('bearbeiten'); $('#drop').onclick = discard; }
+}
+
+// ---------- Einstellungen
+function settings() {
+  app.innerHTML = `<div class="wrap page"><div class="top"><button class="link" id="b">Zurück</button></div><h1>Einstellungen</h1>
+  ${Gemini.usable ? `<section class="sec"><h2>Handschrift lesen</h2>${Gemini.key() ? '<p>Gemini ist eingerichtet. Handschrift und schlecht lesbare Fotos schickt die App an Google, klar Gedrucktes liest sie selbst.</p><button class="second" id="gdel">Schlüssel entfernen</button>'
+    : '<p>Mit einem eigenen Schlüssel aus <a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> liest Gemini handgeschriebene Rezepte. In der Gratisstufe darf Google die Fotos zur Verbesserung seiner Produkte nutzen.</p><label class="f" for="gkey">Gemini-Schlüssel</label><input class="t" id="gkey" type="password" autocomplete="off" spellcheck="false"><p id="gmsg" role="status">Er bleibt in diesem Browser und kommt nicht in die Sicherung.</p><button class="main" id="gsave">Prüfen und speichern</button>'}</section>` : ''}
+  <section class="sec"><h2>Sicherung</h2><p>${store.shared ? 'Deine Rezepte liegen in dieser Seite und sind auf jedem Gerät da, auf dem du sie öffnest.' : 'Deine Rezepte liegen nur in diesem Browser. Lade ab und zu eine Sicherung herunter, dann gehen sie nicht verloren.'}</p><div class="row">${all.length ? '<button class="second" id="save">Herunterladen</button>' : ''}<button class="second" id="load">Einlesen</button></div></section></div>`;
+  $('#b').onclick = () => go(hand && draft ? 'bearbeiten' : 'liste');
   if ($('#gsave')) $('#gsave').onclick = async e => {
     const v = $('#gkey').value.trim(), m = $('#gmsg'); if (!v) return $('#gkey').focus();
     e.target.disabled = true; m.textContent = 'Wird geprüft …';
-    try { await Gemini.save(v); home(); $('#gem').open = true; toast('Schlüssel gespeichert.'); } catch (x) { m.textContent = GERR[x.code] || 'Der Schlüssel ließ sich nicht prüfen.'; e.target.disabled = false; }
+    try { await Gemini.save(v); toast('Schlüssel gespeichert.'); if (hand && draft) go('bearbeiten'); else settings(); } catch (x) { m.textContent = GERR[x.code] || 'Der Schlüssel ließ sich nicht prüfen.'; e.target.disabled = false; }
   };
-  if ($('#gdel')) $('#gdel').onclick = async () => { await Gemini.save(''); home(); $('#gem').open = true; toast('Schlüssel entfernt.'); };
+  if ($('#gdel')) $('#gdel').onclick = async () => { await Gemini.save(''); settings(); toast('Schlüssel entfernt.'); };
   if ($('#save')) $('#save').onclick = backup; $('#load').onclick = () => $('#restore').click();
 }
 
 // ---------- Ein Rezept
+const find = id => all.find(x => x.id === id);
+function gone() { app.innerHTML = `<div class="wrap load"><p>Dieses Rezept gibt es nicht mehr.</p><button class="main" id="b">Alle Rezepte</button></div>`; $('#b').onclick = () => go('liste'); }
+const factor = r => { const base = parseInt(r.servings) || 0; return base && portions[r.id] ? portions[r.id] / base : 1; };
+const ingList = (r, tick, f) => `<ul class="ings">${lines(r.ingredients).map((s, i) => { const c = clean(s).trim(); return c.length < 45 && /:$/.test(c) ? `<li class="h">${esc(c)}</li>` : `<li><label><input type="checkbox" data-i="${i}" ${tick.has(i) ? 'checked' : ''}><span>${f === 1 ? html(s.trim()) : esc(scale(c, f))}</span></label></li>`; }).join('')}</ul>`;
+const ticking = tick => { for (const x of $$('.ings input')) x.onchange = () => tick[x.checked ? 'add' : 'delete'](+x.dataset.i); };
 function view(id) {
-  const r = all.find(x => x.id === id);
-  if (!r) { app.innerHTML = `<div class="wrap load"><p>Dieses Rezept gibt es nicht mehr.</p><button class="main" id="b">Alle Rezepte</button></div>`; $('#b').onclick = () => go('liste'); return; }
-  const base = parseInt(r.servings) || 0, n = portions[id] || base, f = base ? n / base : 1, tick = ticks[id] ||= new Set();
-  const ing = r.ingredients.split('\n').filter(s => s.trim()), steps = r.steps.split(/\n\s*\n/).filter(s => s.trim());
-  const sub = s => s.length < 45 && /:$/.test(s.trim());
-  app.innerHTML = `<header class="cloth" style="padding-top:4px"><div class="wrap"><div class="top"><button class="link" id="b">Alle Rezepte</button><button class="link" id="e">Bearbeiten</button></div><h1 style="margin:8px 0 0;overflow-wrap:anywhere">${esc(r.title)}</h1><p class="meta">${[r.cat, r.time].filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('')}</p></div></header>
-  <div class="wrap">${ing.length ? `<section class="sec"><div class="row"><h2>Zutaten</h2>${base ? `<div class="step"><button id="m" aria-label="Eine Portion weniger">−</button><b>${n} ${n === 1 ? 'Portion' : 'Portionen'}</b><button id="p" aria-label="Eine Portion mehr">+</button></div>` : ''}</div><ul class="ings">${ing.map((s, i) => sub(s) ? `<li class="h">${esc(s)}</li>` : `<li><label><input type="checkbox" data-i="${i}" ${tick.has(i) ? 'checked' : ''}><span>${esc(Rezept.scale(s.trim(), f))}</span></label></li>`).join('')}</ul></section>` : ''}
-  ${steps.length ? `<section class="sec"><h2>Zubereitung</h2><ol class="steps">${steps.map(s => `<li><span>${esc(s).replace(/\n/g, '<br>')}</span></li>`).join('')}</ol></section>` : ''}
-  ${r.photos?.length ? `<section class="sec"><h2>Originalfoto</h2><div class="pics">${r.photos.map((p, i) => `<img data-p="${esc(p)}" alt="Foto ${i + 1} vom Originalrezept">`).join('')}</div></section>` : ''}
-  <div class="end"><button class="second" id="c">Text kopieren</button><button class="link" id="d">Rezept löschen</button></div></div>`;
-  pics();
-  $('#b').onclick = () => go('liste'); $('#e').onclick = () => begin(r);
-  app.querySelectorAll('.ings input').forEach(x => x.onchange = () => tick[x.checked ? 'add' : 'delete'](+x.dataset.i));
+  const r = find(id); if (!r) return gone();
+  const base = parseInt(r.servings) || 0, n = portions[id] || base, f = factor(r), tick = ticks[id] ||= new Set(), open = spots(r).length, steps = paras(r.steps);
+  app.innerHTML = `<div class="wrap page"><div class="top"><button class="link" id="b">Zurück</button><button class="link" id="e">Bearbeiten</button></div><h1>${esc(clean(r.title))}</h1><p class="meta">${[r.cat, r.time].filter(Boolean).map(esc).join(', ')}</p>
+  ${open ? `<button class="warn" id="chk">${open === 1 ? 'Eine Stelle ist' : open + ' Stellen sind'} noch unsicher. Jetzt prüfen</button>` : ''}
+  ${lines(r.ingredients).length ? `<section class="sec"><div class="row"><h2>Zutaten</h2>${base ? `<div class="step"><button id="m" aria-label="Eine Portion weniger">−</button><b>${count(n)}</b><button id="p" aria-label="Eine Portion mehr">+</button></div>` : ''}</div>${ingList(r, tick, f)}</section>` : ''}
+  ${steps.length ? `<section class="sec"><h2>Zubereitung</h2><ol class="steps">${steps.map(s => `<li><span>${html(s).replace(/\n/g, '<br>')}</span></li>`).join('')}</ol></section>` : ''}
+  ${r.photos?.length ? `<details><summary>Originalfoto ansehen</summary><div class="pics">${r.photos.map((p, i) => `<img data-p="${esc(p)}" alt="Foto ${i + 1} vom Originalrezept">`).join('')}</div></details>` : ''}
+  <div class="row end"><button class="link" id="c">Text kopieren</button><button class="link" id="d">Rezept löschen</button></div></div>
+  ${steps.length ? '<div class="bar"><div><button class="main" id="cook">Kochen starten</button></div></div>' : ''}`;
+  pics(); ticking(tick);
+  $('#b').onclick = () => go('liste'); $('#e').onclick = () => begin(r); if (open) $('#chk').onclick = () => begin(r);
+  if (steps.length) $('#cook').onclick = () => { go('k-' + id); };
   if (base) { const set = (k, b) => { portions[id] = Math.max(1, Math.min(99, k)); const y = scrollY; view(id); scrollTo(0, y); $(b).focus(); }; $('#m').onclick = () => set(n - 1, '#m'); $('#p').onclick = () => set(n + 1, '#p'); }
-  $('#c').onclick = () => navigator.clipboard.writeText([r.title, n ? n + (n === 1 ? ' Portion' : ' Portionen') : '', ing.map(s => Rezept.scale(s, f)).join('\n'), r.steps].filter(Boolean).join('\n\n')).then(() => toast('Rezept kopiert.'), () => toast('Kopieren hat nicht geklappt.'));
+  $('#c').onclick = () => navigator.clipboard.writeText([clean(r.title), n ? count(n) : '', lines(r.ingredients).map(s => scale(clean(s), f)).join('\n'), clean(r.steps)].filter(Boolean).join('\n\n')).then(() => toast('Rezept kopiert.'), () => toast('Kopieren hat nicht geklappt.'));
   $('#d').onclick = async () => {
     try { await store.del(id); } catch (e) { return fail('Löschen hat nicht geklappt. Bitte noch mal versuchen.', e); }
     go('liste');
-    toast(`„${r.title}“ gelöscht.`, 'Rückgängig', () => store.put(r).catch(e => fail('Zurückholen hat nicht geklappt.', e)), () => (r.photos || []).forEach(p => store.delPhoto(p).catch(() => {})));
+    toast(`„${clean(r.title)}“ gelöscht.`, 'Rückgängig', () => store.put(r).catch(e => fail('Zurückholen hat nicht geklappt.', e)), () => (r.photos || []).forEach(p => store.delPhoto(p).catch(() => {})));
   };
-  try { navigator.wakeLock?.request('screen').then(l => { lock?.release(); lock = l; }).catch(() => {}); } catch {}
 }
-let lock;
 
-// ---------- Bearbeiten
+// ---------- Kochmodus: ein Schritt pro Seite
+function cook(id) {
+  const r = find(id); if (!r) return gone();
+  const steps = paras(r.steps), f = factor(r), tick = ticks[id] ||= new Set(), i = at[id] = Math.min(at[id] || 0, steps.length - 1);
+  if (i < 0) return go('r-' + id);
+  const s = clean(steps[i]), need = Rezept.needs(s, lines(clean(r.ingredients))).map(l => scale(l.trim(), f)), min = Rezept.minutes(s), last = i === steps.length - 1;
+  app.innerHTML = `<div class="cook page"><div class="top"><button class="link" id="b">Beenden</button><span>Schritt ${i + 1} von ${steps.length}</span></div>
+  <div class="two"><aside><h2>${esc(clean(r.title))}</h2>${ingList(r, tick, f)}</aside><section><div class="dots" aria-hidden="true">${steps.map((_, k) => `<i class="${k <= i ? 'a' : ''}"></i>`).join('')}</div>
+  <p class="big" id="now" tabindex="-1">${html(steps[i]).replace(/\n/g, '<br>')}</p>${need.length ? `<p class="need">Dafür: ${need.map(esc).join(', ')}</p>` : ''}
+  <div id="clock"></div>${min ? `<button class="second wide" id="go">Wecker: ${min < 60 || min % 60 ? min + (min === 1 ? ' Minute' : ' Minuten') : min / 60 + (min === 60 ? ' Stunde' : ' Stunden')}</button>` : ''}</section></div></div>
+  <div class="bar"><div><button class="second" id="prev" ${i ? '' : 'hidden'}>Zurück</button><button class="main" id="next">${last ? 'Fertig' : 'Weiter'}</button></div></div>`;
+  ticking(tick); Clock.show();
+  const turn = k => { at[id] = k; cook(id); scrollTo(0, 0); $('#now').focus({ preventScroll: true }); };
+  $('#b').onclick = () => go('r-' + id); $('#prev').onclick = () => turn(i - 1);
+  $('#next').onclick = () => { if (!last) return turn(i + 1); at[id] = 0; tick.clear(); go('r-' + id); toast('Guten Appetit!'); };
+  if (min) $('#go').onclick = () => Clock.start(min, clean(r.title));
+  awake();
+}
+async function awake() { try { const l = await navigator.wakeLock?.request('screen'); if (!l) return; if (!shown.startsWith('k-')) return l.release(); lock?.release(); lock = l; } catch {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (shown.startsWith('k-')) awake(); Clock.tick(); } });
+
+// ---------- Wecker: Endzeit wird gemerkt, läuft über Seitenwechsel und Neuladen weiter
+const Clock = (() => {
+  let t = mem.get('wecker'), ac, bell;
+  const ring = () => { if (!ac) return; for (let k = 0; k < 3; k++) { const o = ac.createOscillator(), g = ac.createGain(), s = ac.currentTime + k * .35; o.frequency.value = 880; o.connect(g); g.connect(ac.destination); g.gain.setValueAtTime(.0001, s); g.gain.exponentialRampToValueAtTime(.5, s + .02); g.gain.exponentialRampToValueAtTime(.0001, s + .28); o.start(s); o.stop(s + .3); } };
+  function stop() { t = null; mem.set('wecker', null); clearInterval(bell); bell = null; show(); }
+  function show() {
+    const b = $('#alarm'); if (!t) { b.className = ''; b.innerHTML = ''; if ($('#go')) $('#go').hidden = false; return; }
+    const left = Math.max(0, Math.ceil((t.end - Date.now()) / 1000)), h = Math.floor(left / 3600), m = Math.floor(left / 60) % 60, two = v => String(v).padStart(2, '0');
+    const text = left ? (h ? h + ':' + two(m) : m) + ':' + two(left % 60) : 'Zeit ist um';
+    if (b.className !== (left ? 'on' : 'on ring')) { b.className = left ? 'on' : 'on ring'; b.innerHTML = `<div><span></span><button></button></div>`; b.querySelector('button').onclick = stop; }
+    b.querySelector('span').textContent = (left ? 'Wecker ' : t.name + ': ') + text; b.querySelector('button').textContent = left ? 'Abbrechen' : 'Ausschalten';
+    if ($('#go')) $('#go').hidden = true;
+  }
+  function tick() { if (!t) return; show(); if (Date.now() >= t.end && !bell) { ring(); navigator.vibrate?.([400, 200, 400]); bell = setInterval(() => { ring(); navigator.vibrate?.(400); }, 2500); } }
+  setInterval(tick, 500);
+  return { show, tick, start(min, name) { try { ac ||= new (window.AudioContext || webkitAudioContext)(); ac.resume(); } catch {} t = { end: Date.now() + min * 60000, name }; mem.set('wecker', t); show(); } };
+})();
+
+// ---------- Prüfen und Bearbeiten: das fertige Rezept, jede Zeile lässt sich antippen
 const keep = () => mem.set('entwurf', draft);
+const blank = () => ({ id: uid(), isNew: true, title: '', cat: '', servings: '', time: '', ingredients: '', steps: '', photos: [], was: [], unsure: {} });
 function begin(r) {
-  const fresh = () => { draft = r ? { ...r, photos: [...(r.photos || [])], was: [...(r.photos || [])] } : { id: uid(), isNew: true, title: '', cat: '', servings: '', time: '', ingredients: '', steps: '', photos: [], was: [] }; hand = null; keep(); };
-  if (draft && draft.id !== r?.id) { if (r) { toast(`Erst „${draft.title || 'Neues Rezept'}“ speichern oder verwerfen.`); return go('bearbeiten'); } }
-  else if (!draft) fresh();
+  if (draft && (r ? draft.id !== r.id : true)) { if (r) toast(`Erst „${clean(draft.title) || 'Neues Rezept'}“ speichern oder verwerfen.`); return go('bearbeiten'); }
+  if (!draft) { draft = r ? { ...structuredClone(r), photos: [...(r.photos || [])], was: [...(r.photos || [])], unsure: { ...(r.unsure || {}) } } : blank(); hand = spot = null; raw = {}; keep(); }
   go('bearbeiten');
 }
-function drop(list) { list.forEach(p => store.delPhoto(p).catch(() => {})); }
+const drop = list => list.forEach(p => store.delPhoto(p).catch(() => {}));
+const fresh = d => d.photos.filter(p => !d.was.includes(p));
 function discard() {
-  const d = draft; draft = null; hand = null; keep(); go('liste');
-  toast('Änderungen verworfen.', 'Rückgängig', () => { if (draft) drop(d.photos.filter(p => !d.was.includes(p))); else { draft = d; keep(); go('bearbeiten'); } }, () => drop(d.photos.filter(p => !d.was.includes(p))));
+  const d = draft; draft = hand = spot = null; keep(); go(d.isNew ? 'liste' : 'r-' + d.id);
+  toast(d.isNew ? 'Rezept verworfen.' : 'Änderungen verworfen.', 'Rückgängig', () => { if (draft) drop(fresh(d)); else { draft = d; keep(); go('bearbeiten'); } }, () => drop(fresh(d)));
 }
-function edit() {
+const block = (k, label, hint, split) => {
+  const list = split(draft[k]); if (!list.length) raw[k] = true;
+  return `<section class="sec"><div class="row"><h2>${label}</h2>${list.length ? `<button class="link" data-raw="${k}">${raw[k] ? 'Fertig' : 'Als Text bearbeiten'}</button>` : ''}</div>${raw[k] ? `<textarea id="t-${k}" data-k="${k}" rows="${k === 'steps' ? 8 : 6}" aria-label="${label}" placeholder="${hint}">${esc(clean(draft[k]))}</textarea>`
+    : `<div class="lines ${k}">${list.map((s, i) => `<button data-line="${k}" data-i="${i}">${k === 'steps' ? `<b>${i + 1}</b>` : ''}<span>${html(s).replace(/\n/g, '<br>')}</span></button>`).join('')}</div>`}</section>`;
+};
+function edit(keepScroll) {
   if (!draft) return go('liste');
-  const d = draft;
-  app.innerHTML = `<div class="wrap form"><div class="top"><button class="link" id="x">Verwerfen</button></div><h1>${d.isNew ? 'Neues Rezept' : 'Rezept bearbeiten'}</h1>
-  ${hand ? `<section class="hand"><h2>Handschrift übernehmen</h2>
-    <img data-p="${esc(hand)}" alt="Foto vom handgeschriebenen Rezept">
-    ${reader() ? `<div class="end" style="padding:14px 0 4px"><button class="main" id="ask">Handschrift mit ${aiName} lesen</button></div><p id="aimsg" role="status">${Gemini.usable ? 'Das Foto geht dafür an Google. In der Gratisstufe darf Google es zur Verbesserung seiner Produkte nutzen.' : 'Das Foto geht dafür an Claude und zählt zu deinem normalen Claude-Kontingent.'}</p>` : Gemini.usable ? '<p style="margin:14px 0 4px">Mit einem eigenen Gemini-Schlüssel liest die App Handschrift direkt. Du trägst ihn in der Liste unter „Gemini einrichten“ ein.</p>' : ''}
-    <details ${reader() ? '' : 'open'}><summary>Mit ChatGPT oder einer anderen KI lesen</summary>
-    <ol><li><button class="second" id="ask2">Auftrag kopieren</button></li><li>Auftrag und Foto bei der KI einfügen und abschicken.</li><li>Die Antwort hier einfügen.</li></ol>
-    <label class="f" for="raw">Antwort der KI</label><textarea id="raw" rows="6"></textarea>
-    <div class="end" style="padding:12px 0 0"><button class="second" id="split">Auf die Felder verteilen</button></div></details>
-    <button class="link" id="nohand">Selbst abtippen</button></section>` : ''}
-  <label class="f" for="title">Name</label><input class="t" id="title" data-k="title" value="${esc(d.title)}" autocomplete="off" enterkeyhint="next">
-  <label class="f" for="cat">Kategorie</label><select id="cat" data-k="cat"><option value="">Keine</option>${CATS.map(c => `<option ${c === d.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-  <div class="two"><div><label class="f" for="servings">Portionen</label><input class="t" id="servings" data-k="servings" inputmode="numeric" value="${esc(d.servings)}"></div><div><label class="f" for="time">Dauer</label><input class="t" id="time" data-k="time" value="${esc(d.time)}"></div></div>
-  <label class="f" for="ingredients">Zutaten <small>eine pro Zeile</small></label><textarea id="ingredients" data-k="ingredients" rows="9">${esc(d.ingredients)}</textarea>
-  <label class="f" for="steps">Zubereitung <small>Leerzeile trennt Schritte</small></label><textarea id="steps" data-k="steps" rows="11">${esc(d.steps)}</textarea>
-  <h2 style="margin-top:28px">Originalfoto</h2><div class="pics">${d.photos.map((p, i) => `<div><img data-p="${esc(p)}" alt="Foto ${i + 1}"><button class="link" data-rm="${i}">Foto entfernen</button></div>`).join('')}</div>
-  <button class="second" id="more">${d.photos.length ? 'Weitere Seite hinzufügen' : 'Foto hinzufügen'}</button></div>
-  <div class="bar"><div><button class="main" id="ok">Rezept speichern</button></div></div>`;
-  pics();
-  app.querySelectorAll('[data-k]').forEach(i => i.oninput = () => { d[i.dataset.k] = i.value; keep(); });
-  $('#x').onclick = discard; $('#more').onclick = () => pick();
-  app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
-    const i = +b.dataset.rm, p = d.photos[i]; d.photos.splice(i, 1); if (hand === p) hand = null; keep(); const y = scrollY; edit(); scrollTo(0, y);
-    toast('Foto entfernt.', 'Rückgängig', () => { if (draft === d) { d.photos.splice(i, 0, p); keep(); edit(); } }, () => { if (!d.was.includes(p)) drop([p]); });
-  });
-  if (hand) {
-    if (reader()) $('#ask').onclick = askAI;
-    $('#ask2').onclick = () => navigator.clipboard.writeText(TASK).then(() => toast('Auftrag kopiert.'), () => { $('#raw').value = TASK; $('#raw').select(); toast('Bitte den Auftrag aus dem Feld unten kopieren.'); });
-    $('#split').onclick = () => { const t = $('#raw').value.trim(); if (!t || t === TASK.trim()) { $('#raw').focus(); return toast('Füge zuerst die Antwort ein.'); } fill(Rezept.parse(t)); hand = null; edit(); scrollTo(0, 0); toast('Verteilt. Bitte kurz mit dem Foto vergleichen.'); };
-    $('#nohand').onclick = () => { hand = null; edit(); $('#title').focus(); };
+  const d = draft, y = scrollY, list = spots(d); d.unsure ||= {};
+  if (!list.some(s => s.n === spot)) spot = list[0]?.n ?? null;
+  const cur = list.find(s => s.n === spot), box = cur && d.unsure[cur.n];
+  app.innerHTML = `<div class="wrap page"><div class="top"><button class="link" id="x">Verwerfen</button></div>
+  ${hand ? panel() : ''}
+  ${cur ? `<section class="check" aria-label="Unsichere Stelle prüfen"><h2>${list.length === 1 ? '1 Stelle prüfen' : list.length + ' Stellen prüfen'}</h2><canvas id="cut" hidden></canvas>
+    <label for="fix">${cur.before || cur.after ? `${esc(cur.before.slice(-60))}<mark>${esc(cur.text)}</mark>${esc(cur.after.slice(0, 60))}` : 'Richtig gelesen?'}</label>
+    <div class="fix"><input class="t" id="fix" value="${esc(cur.text)}" autocomplete="off" autocapitalize="off" enterkeyhint="done"><button class="second" id="yes">Stimmt</button></div></section>` : ''}
+  <label class="f" for="title">Name</label><input class="t name" id="title" value="${esc(clean(d.title))}" autocomplete="off" enterkeyhint="done">
+  ${block('ingredients', 'Zutaten', 'Eine Zutat pro Zeile', lines)}${block('steps', 'Zubereitung', 'Leerzeile zwischen den Schritten', paras)}
+  <section class="sec"><h2>Dazu</h2><div class="pair"><div><label class="f" for="servings">Portionen</label><input class="t" id="servings" data-k="servings" inputmode="numeric" value="${esc(d.servings)}"></div><div><label class="f" for="time">Dauer</label><input class="t" id="time" data-k="time" value="${esc(d.time)}" placeholder="45 Minuten"></div></div>
+  <p class="f" id="cl">Kategorie</p><div class="cats all" role="group" aria-labelledby="cl">${CATS.map(c => `<button data-c="${esc(c)}" aria-pressed="${c === d.cat}">${esc(c)}</button>`).join('')}</div></section>
+  <section class="sec"><h2>Originalfoto</h2><div class="pics">${d.photos.map((p, i) => `<div><img data-p="${esc(p)}" alt="Foto ${i + 1}"><button class="link" data-rm="${i}">Foto entfernen</button></div>`).join('')}</div><button class="link" id="more">${d.photos.length ? 'Weitere Seite hinzufügen' : 'Foto hinzufügen'}</button>${d.photos.length && reader() && !hand ? `<br><button class="link" id="again">Foto mit ${aiName} neu lesen</button>` : ''}</section></div>
+  <div class="bar"${hand ? ' hidden' : ''}><div><button class="main" id="ok">Speichern</button></div></div>`;
+  pics(); if (keepScroll) scrollTo(0, y);
+  if (cur) {
+    if (box && d.photos.includes(box.p)) cutout(box);
+    const inp = $('#fix'), yes = $('#yes'); inp.oninput = () => { yes.textContent = inp.value.trim() === cur.text ? 'Stimmt' : 'Ändern'; };
+    const done = () => {
+      const old = { title: d.title, ingredients: d.ingredients, steps: d.steps }, n = cur.n; settle(d, n, inp.value.trim()); spot = list[list.findIndex(s => s.n === n) + 1]?.n ?? null; keep(); edit(true);
+      toast(list.length === 1 ? 'Alles geprüft.' : 'Übernommen.', 'Rückgängig', () => { if (draft !== d) return; Object.assign(d, old); spot = n; keep(); edit(true); });
+    };
+    yes.onclick = done; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); done(); } };
   }
-  $('#ok').onclick = async e => {
-    if (!d.title.trim()) { toast('Gib dem Rezept noch einen Namen.'); return $('#title').focus(); }
-    if (busy) return; busy = true; e.target.textContent = 'Wird gespeichert …';
-    const { was, isNew, ...r } = d; r.title = r.title.trim(); r.updated = new Date().toISOString(); r.created ||= r.updated;
-    try {
-      await store.put(r);
-      drop(was.filter(p => !r.photos.includes(p)));
-      if (!all.some(x => x.id === r.id)) all = [...all, r]; else all = all.map(x => x.id === r.id ? r : x);
-      draft = null; hand = null; keep(); delete ticks[r.id]; delete portions[r.id];
-      go('r-' + r.id); toast('Rezept gespeichert.');
-    } catch (err) { e.target.textContent = 'Rezept speichern'; fail('Speichern hat nicht geklappt. Deine Eingaben sind noch da.', err); }
-    busy = false;
+  for (const m of $$('.lines mark')) m.onclick = e => { e.stopPropagation(); spot = +m.dataset.n; edit(true); $('.check').scrollIntoView({ block: 'start' }); };
+  $('#title').oninput = e => { d.title = e.target.value; keep(); };
+  for (const i of $$('[data-k]')) i.oninput = () => { d[i.dataset.k] = i.value; keep(); };
+  for (const b of $$('[data-raw]')) b.onclick = () => { raw[b.dataset.raw] = !raw[b.dataset.raw]; edit(true); };
+  for (const b of $$('[data-line]')) b.onclick = () => lineEdit(b);
+  for (const b of $$('.cats.all button')) b.onclick = () => { d.cat = d.cat === b.dataset.c ? '' : b.dataset.c; keep(); $$('.cats.all button').forEach(x => x.setAttribute('aria-pressed', x.dataset.c === d.cat)); };
+  $('#x').onclick = discard; $('#more').onclick = pick; if ($('#again')) $('#again').onclick = () => reread();
+  for (const b of $$('[data-rm]')) b.onclick = () => {
+    const i = +b.dataset.rm, p = d.photos[i]; d.photos.splice(i, 1); if (hand === p) hand = null; keep(); edit(true);
+    toast('Foto entfernt.', 'Rückgängig', () => { if (draft === d) { d.photos.splice(i, 0, p); keep(); edit(true); } }, () => { if (!d.was.includes(p)) drop([p]); });
   };
+  if (hand) bindPanel();
+  $('#ok').onclick = save;
 }
-const GERR = { key: 'Google nimmt den Schlüssel nicht an. Bitte prüfe ihn.', quota: 'Das Gratis-Kontingent bei Google ist gerade aufgebraucht. Versuch es später noch mal.', busy: 'Gemini ist gerade nicht erreichbar. Versuch es später noch mal.', net: 'Keine Verbindung zu Google.' };
-async function askAI() {
-  if (busy) return; const d = draft, id = hand, b = $('#ask'), m = $('#aimsg'); busy = true; b.disabled = true; b.textContent = 'Wird gelesen …'; $('#ok').disabled = $('#x').disabled = true;
-  let err = '';
+function lineEdit(b) {
+  const k = b.dataset.line, i = +b.dataset.i, split = k === 'steps' ? paras : lines, join = k === 'steps' ? '\n\n' : '\n', list = split(draft[k]), old = clean(list[i]), t = document.createElement('textarea');
+  t.value = old; t.rows = 1; t.className = 'line'; t.setAttribute('aria-label', k === 'steps' ? 'Schritt ' + (i + 1) : 'Zutat'); b.replaceWith(t);
+  const fit = () => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 4 + 'px'; }; fit(); t.focus(); t.setSelectionRange(old.length, old.length);
+  const put = () => { if (t.value !== old) { const l = [...list]; l[i] = t.value.trim(); draft[k] = l.filter(Boolean).join(join); keep(); } };
+  t.oninput = () => { fit(); put(); }; t.onkeydown = e => { if (e.key === 'Enter' && k !== 'steps') { e.preventDefault(); t.blur(); } };
+  // erst nach dem laufenden Tipp neu zeichnen, sonst geht der Druck auf einen Knopf verloren
+  t.onblur = () => { put(); setTimeout(() => { if (shown === 'bearbeiten' && draft && !busy && !document.activeElement?.matches?.('textarea,input')) edit(true); }, 250); };
+}
+async function cutout(box) {
+  const c = $('#cut'); try {
+    const im = new Image(); im.src = await store.url(box.p); await im.decode(); if (!c.isConnected) return;
+    const [t, l, b, r] = box.b, W = im.naturalWidth, H = im.naturalHeight, w = Math.min(W, Math.max((r - l) * W * 2.2, W * .55, (b - t) * H * 7)), h = Math.min(H, w * .34), cx = (l + r) / 2 * W, cy = (t + b) / 2 * H;
+    const x0 = Math.max(0, Math.min(W - w, cx - w / 2)), y0 = Math.max(0, Math.min(H - h, cy - h / 2)), s = 900 / w, g = c.getContext('2d');
+    c.width = 900; c.height = h * s; g.drawImage(im, x0, y0, w, h, 0, 0, c.width, c.height);
+    const m = 8; g.fillStyle = '#ffd34d66'; g.fillRect((l * W - x0) * s - m, (t * H - y0) * s - m, (r - l) * W * s + 2 * m, (b - t) * H * s + 2 * m); c.hidden = false;
+  } catch (e) { console.error(e); }
+}
+async function save(e) {
+  const d = draft; if (!clean(d.title).trim()) { toast('Gib dem Rezept noch einen Namen.'); return $('#title').focus(); }
+  if (busy) return; busy = true; e.target.textContent = 'Wird gespeichert …';
+  const { was, isNew, ...r } = d; r.title = r.title.trim(); r.updated = new Date().toISOString(); r.created ||= r.updated;
+  const left = spots(r).map(s => s.n); r.unsure = Object.fromEntries(Object.entries(r.unsure || {}).filter(([n, b]) => b && left.includes(+n)));
   try {
-    const img = await (await fetch(await store.url(id))).blob();
-    const { text } = await reader()(TASK, { images: img.type.startsWith('image/') ? img : new Blob([img], { type: 'image/jpeg' }), onText: () => { m.textContent = 'Das Rezept wird abgeschrieben …'; } });
-    const p = Rezept.parse(text);
-    if (!p.ingredients && !p.steps) err = 'Auf dem Foto war kein Rezept lesbar. Versuch ein schärferes Foto.';
-    else if (draft === d) { fill(p); hand = null; const open = (text.match(/\[\?\]/g) || []).length; busy = false; if (shown === 'bearbeiten') { edit(); scrollTo(0, 0); } return toast(open ? `Übernommen. Unsichere Stellen sind mit [?] markiert: ${open}.` : 'Übernommen. Bitte kurz mit dem Foto vergleichen.'); }
-  } catch (e) {
-    console.error(e);
-    err = { not_granted: 'Claude darf hier nicht lesen. Du kannst unten eine andere KI nutzen.', rate_limited: 'Dein Claude-Kontingent ist gerade aufgebraucht. Versuch es später noch mal.', session_expired: 'Bitte melde dich neu bei Claude an.', ...GERR }[e.code] || 'Das Lesen hat nicht geklappt. Versuch es noch mal.';
-  }
-  busy = false; if (!b.isConnected) return; b.disabled = $('#ok').disabled = $('#x').disabled = false; b.textContent = 'Noch mal versuchen'; m.textContent = err;
+    await store.put(r); drop(was.filter(p => !r.photos.includes(p)));
+    all = find(r.id) ? all.map(x => x.id === r.id ? r : x) : [...all, r];
+    draft = hand = spot = null; raw = {}; keep(); delete ticks[r.id]; delete portions[r.id]; delete at[r.id];
+    go('r-' + r.id); toast('Rezept gespeichert.');
+  } catch (err) { e.target.textContent = 'Speichern'; fail('Speichern hat nicht geklappt. Deine Eingaben sind noch da.', err); }
+  busy = false;
 }
-function fill(p) {
+// Erkanntes übernehmen; bei einer weiteren Seite wird angehängt
+const nextSpot = () => Math.max(0, ...Object.keys(draft.unsure ||= {}).map(Number), ...spots(draft).map(s => s.n)) + 1;
+function fill(p, boxes, photo) {
   for (const k of ['title', 'servings', 'time']) if (!draft[k] && p[k]) draft[k] = p[k];
   if (p.ingredients) draft.ingredients = [draft.ingredients.trim(), p.ingredients].filter(Boolean).join('\n');
   if (p.steps) draft.steps = [draft.steps.trim(), p.steps].filter(Boolean).join('\n\n');
-  keep();
+  for (const n in boxes) draft.unsure[n] = boxes[n] ? { p: photo, b: boxes[n] } : null;
+  draft.cat ||= Rezept.guess(clean(draft.title)); raw = {}; spot = null; keep();
 }
+const verdict = () => { const n = spots(draft).length; return n ? '' : 'Alles gelesen. Wirf noch kurz einen Blick darüber.'; };
 
-// ---------- Foto: zuschneiden, dann lesen
+// ---------- Handschrift, wenn keine KI eingerichtet ist oder sie nicht antwortet
+let handMsg = '';
+const panel = () => `<section class="hand"><h2>Das sieht nach Handschrift aus</h2><img data-p="${esc(hand)}" alt="Foto vom Rezept">${handMsg ? `<p role="status">${esc(handMsg)}</p>` : ''}
+  ${reader() ? `<button class="main" id="ask">Mit ${aiName} lesen</button>` : Gemini.usable ? '<p>Handschrift liest Gemini für dich. Dafür brauchst du einmal einen Schlüssel.</p><button class="main" id="setup">Gemini einrichten</button>' : ''}
+  <details><summary>Mit ChatGPT oder einer anderen KI lesen</summary><ol><li><button class="second" id="copy">Auftrag kopieren</button></li><li>Auftrag und Foto bei der KI einfügen und abschicken.</li><li>Die Antwort hier einfügen.</li></ol><textarea id="raw" rows="5" aria-label="Antwort der KI"></textarea><button class="second" id="split">Übernehmen</button></details>
+  <button class="link" id="nohand">Selbst abtippen</button></section>`;
+function bindPanel() {
+  if ($('#ask')) $('#ask').onclick = () => reread(hand); if ($('#setup')) $('#setup').onclick = () => go('einstellungen');
+  $('#copy').onclick = () => navigator.clipboard.writeText(TASK).then(() => toast('Auftrag kopiert.'), () => { $('#raw').value = TASK; $('#raw').select(); toast('Bitte den Auftrag aus dem Feld kopieren.'); });
+  $('#split').onclick = () => { const t = $('#raw').value.trim(); if (!t || t === TASK) { $('#raw').focus(); return toast('Füge zuerst die Antwort ein.'); } const { p, boxes } = Rezept.answer(t, nextSpot()); fill(p, boxes, hand); hand = null; edit(); scrollTo(0, 0); toast(verdict() || 'Übernommen.'); };
+  $('#nohand').onclick = () => { hand = null; edit(); $('#title').focus(); };
+}
+async function askAI(id) {
+  const img = await (await fetch(await store.url(id))).blob();
+  const { text } = await reader()(TASK + PLACES, { images: img.type.startsWith('image/') ? img : new Blob([img], { type: 'image/jpeg' }) });
+  const a = Rezept.answer(text, nextSpot()); if (!a.p.ingredients && !a.p.steps) throw Object.assign(new Error('leer'), { code: 'empty' }); return a;
+}
+const why = e => e.code === 'empty' ? 'Auf dem Foto war kein Rezept lesbar. Versuch ein schärferes Foto.' : GERR[e.code] || 'Das Lesen hat nicht geklappt. Versuch es noch mal.';
+// Ein Foto noch einmal mit KI lesen. Ohne Angabe ersetzt das den bisherigen Text
+async function reread(one) {
+  if (busy) return; busy = true; const d = draft, old = structuredClone(d), list = one ? [one] : [...d.photos];
+  wait(`${aiName} liest das Rezept …`);
+  try {
+    const got = []; for (const p of list) got.push([p, await askAI(p)]);
+    if (!one) Object.assign(d, { title: '', ingredients: '', steps: '', servings: '', time: '', unsure: {} });
+    for (const [p, a] of got) { // Nummern neu vergeben, damit mehrere Seiten sich nicht überschneiden
+      const base = nextSpot(), boxes = {}; let k = 0; const map = {};
+      for (const f of ['title', 'ingredients', 'steps']) a.p[f] = a.p[f].replace(Rezept.SPOT, (m, c, t) => { const n = c.charCodeAt(0) - 0xE100; map[n] ??= base + k++; boxes[map[n]] = a.boxes[n]; return '\uE000' + String.fromCharCode(0xE100 + map[n]) + t + '\uE001'; });
+      fill(a.p, boxes, p);
+    }
+    hand = null; handMsg = ''; busy = false; edit(); scrollTo(0, 0);
+    if (one) { if (verdict()) toast(verdict()); } else toast('Neu gelesen.', 'Rückgängig', () => { if (draft === d) { Object.assign(d, old); keep(); edit(); } });
+  } catch (e) { console.error(e); busy = false; handMsg = why(e); edit(); if (!one) toast(handMsg); }
+}
+const wait = text => { app.innerHTML = `<div class="wrap wait"><h2 role="status">${esc(text)}</h2><progress id="bar"></progress></div>`; scrollTo(0, 0); };
+
+// ---------- Foto: Rahmen vorschlagen, dann liest die App von selbst
 let shot, box;
 const pick = () => { $('#pick').value = ''; $('#pick').click(); };
-$('#pick').onchange = e => take1(e.target.files[0]);
+$('#pick').onchange = e => incoming(e.target.files[0]);
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', e => { e.preventDefault(); take1([...e.dataTransfer.files].find(f => f.type.startsWith('image/'))); });
-addEventListener('paste', e => take1([...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'))));
-async function take1(f) {
+addEventListener('drop', e => { e.preventDefault(); incoming([...e.dataTransfer.files].find(f => f.type.startsWith('image/'))); });
+addEventListener('paste', e => incoming([...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'))));
+async function incoming(f) {
   if (!f || busy || !all) return;
+  if (draft && shown !== 'bearbeiten') { toast(`Erst „${clean(draft.title) || 'Neues Rezept'}“ speichern oder verwerfen.`); return go('bearbeiten'); }
   try { shot = await Scan.load(f); } catch (err) { return fail('Dieses Bild lässt sich nicht öffnen.', err); }
-  box = { x: .04, y: .04, w: .92, h: .92 }; Scan.start().catch(() => {}); go('foto');
+  box = Scan.paper(shot); Scan.start().catch(() => {}); go('foto');
 }
 function photo() {
   if (!shot) return go(draft ? 'bearbeiten' : 'liste');
-  app.innerHTML = `<div class="wrap"><div class="top"><button class="link" id="x">Abbrechen</button><button class="link" id="rot">Drehen</button></div><h2>Rahmen um das Rezept ziehen</h2>
-  <div class="crop"><div class="clip"></div><div class="box"><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div></div>
-  <div class="choice"><button class="main" id="print">Gedruckten Text lesen</button><button class="second" id="hw">Es ist Handschrift</button><button class="link" id="only">Nur das Foto übernehmen</button></div></div>`;
-  const holder = $('.crop'), b = $('.box'), clip = $('.clip'); holder.prepend(shot);
-  b.style.boxShadow = 'none'; const shade = document.createElement('div'); shade.style.cssText = 'position:absolute;box-shadow:0 0 0 9999px #0b122899'; clip.append(shade);
+  app.innerHTML = `<div class="shoot"><div class="top"><button class="link" id="x">Abbrechen</button><button class="link" id="rot">Drehen</button></div>
+  <div class="crop"><div class="clip"><div></div></div><div class="box"><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div></div>
+  <h2>Ist das Rezept ganz im Rahmen?</h2></div><div class="bar night"><div><button class="main" id="take">Übernehmen</button></div></div>`;
+  const b = $('.box'), shade = $('.clip div'); $('.crop').prepend(shot);
   const draw = () => { for (const el of [b, shade]) Object.assign(el.style, { left: box.x * 100 + '%', top: box.y * 100 + '%', width: box.w * 100 + '%', height: box.h * 100 + '%' }); };
   draw();
   b.onpointerdown = e => {
@@ -217,27 +332,25 @@ function photo() {
     b.onpointerup = b.onpointercancel = () => { b.onpointermove = null; };
   };
   $('#x').onclick = () => { shot = null; go(draft ? 'bearbeiten' : 'liste'); };
-  $('#rot').onclick = () => { shot = Scan.rotate(shot); box = { x: .04, y: .04, w: .92, h: .92 }; photo(); };
-  $('#print').onclick = () => take('print'); $('#hw').onclick = () => take('hand'); $('#only').onclick = () => take('only');
+  $('#rot').onclick = () => { shot = Scan.rotate(shot); box = Scan.paper(shot); photo(); };
+  $('#take').onclick = take;
 }
-async function take(how) {
-  if (busy) return; busy = true;
-  const mine = shot, cut = Scan.crop(shot, box), c = $('.choice');
-  c.innerHTML = `<p style="margin:0">${how === 'print' ? 'Text wird gelesen …' : 'Foto wird gespeichert …'}</p><progress id="bar"></progress>${how === 'print' ? '<small>Beim ersten Mal dauert es etwas länger.</small>' : ''}`;
-  $('#x').hidden = $('#rot').hidden = true;
-  if (!draft) { draft = { id: uid(), isNew: true, title: '', cat: '', servings: '', time: '', ingredients: '', steps: '', photos: [], was: [] }; }
-  let id, msg = '';
+// Sauberer Druck liegt über 90. Darunter liest eine KI besser, ohne KI nehmen wir auch mittelmäßigen Text an und markieren Unsicheres
+const sureFrom = () => reader() ? 85 : 62;
+async function take() {
+  if (busy) return; busy = true; const cut = Scan.crop(shot, box); shot = null;
+  wait('Das Rezept wird gelesen …'); draft ||= blank(); draft.unsure ||= {}; hand = spot = null; handMsg = '';
+  let id, msg = '', o = null;
   try { id = await store.addPhoto(await Scan.jpeg(cut)); draft.photos.push(id); keep(); } catch (e) { console.error(e); msg = 'Das Foto konnte nicht gespeichert werden.'; }
-  if (how === 'print') {
-    try {
-      const o = await Scan.read(cut, p => { const b = $('#bar'); if (b) b.value = p; });
-      const empty = o.text.replace(/\W/g, '').length < 12;
-      if (empty || o.confidence < 50) { if (id) hand = id; msg ||= 'Kaum lesbar. Versuch es als Handschrift.'; }
-      else { fill(Rezept.parse(o.rows)); msg ||= 'Text erkannt. Bitte kurz mit dem Foto vergleichen.'; }
-    } catch (e) { console.error(e); if (id) hand = id; msg ||= 'Die Texterkennung ist hier nicht gestartet. So geht es trotzdem:'; }
-  } else if (how === 'hand' && id) hand = id;
-  busy = false; if (shot === mine) shot = null; keep();
-  history.replaceState(null, '', '#bearbeiten'); route(); if (msg) toast(msg);
+  try { o = await Scan.read(cut, p => { const b = $('#bar'); if (b) b.value = p; }); } catch (e) { console.error(e); }
+  let p = o && o.words > 5 ? Rezept.parse(o.rows) : null;
+  if (p && o.sure >= sureFrom() && (p.ingredients || p.steps)) { const boxes = Rezept.place(p, o.list, nextSpot()); fill(p, boxes, id); msg ||= verdict(); }
+  else if (id) {
+    hand = id;
+    if (reader()) { const h = $('.wait h2'); if (h) h.textContent = `${aiName} liest genauer nach …`; $('#bar')?.removeAttribute('value');
+      try { const a = await askAI(id); fill(a.p, a.boxes, id); hand = null; msg ||= verdict(); } catch (e) { console.error(e); handMsg = why(e); } }
+  }
+  busy = false; keep(); history.replaceState(null, '', '#bearbeiten'); route(); if (msg) toast(msg);
 }
 
 // ---------- Sicherung
@@ -246,7 +359,7 @@ async function backup() {
   toast('Sicherung wird erstellt …');
   try {
     const out = []; let lost = 0;
-    for (const r of all) { const ph = []; for (const p of r.photos || []) try { ph.push(await b64(p)); } catch { lost++; } out.push({ ...r, photos: ph }); }
+    for (const r of all) { const ph = []; for (const p of r.photos || []) try { ph.push(await b64(p)); } catch { ph.push(''); lost++; } out.push({ ...r, photos: ph, photoIds: r.photos }); }
     const d = new Date(), name = `rezepte-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, 0)}-${String(d.getDate()).padStart(2, 0)}.json`, blob = new Blob([JSON.stringify({ kuechenapp: 1, recipes: out })], { type: 'application/json' });
     if (window.claude?.use) { const dl = await claude.use('downloads'); if (!dl) throw new Error('downloads fehlt'); await dl.save({ filename: name, data: blob }); }
     else { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
@@ -259,10 +372,11 @@ $('#restore').onchange = async e => {
     const d = JSON.parse(await f.text()); if (!d.kuechenapp || !Array.isArray(d.recipes)) throw new Error('falsche Datei');
     let n = 0; const S = v => typeof v === 'string' || typeof v === 'number' ? String(v) : '';
     for (const r of d.recipes) {
-      if (!S(r.title) || all.some(x => x.id === r.id)) continue;
-      const photos = [];
-      for (const u of r.photos || []) { const m = /^data:image\/jpeg;base64,([\w+/=]+)$/.exec(u); if (m) photos.push(await store.addPhoto(new Blob([Uint8Array.from(atob(m[1]), c => c.charCodeAt(0))], { type: 'image/jpeg' }))); }
-      await store.put({ id: /^[a-z0-9]{6,40}$/.test(r.id) ? r.id : uid(), title: S(r.title), cat: CATS.includes(r.cat) ? r.cat : '', servings: S(r.servings), time: S(r.time), ingredients: S(r.ingredients), steps: S(r.steps), photos, created: S(r.created), updated: S(r.updated) }); n++;
+      if (!S(r.title) || find(r.id)) continue;
+      const photos = [], ids = {}, unsure = {};
+      for (const [i, u] of (r.photos || []).entries()) { const m = /^data:image\/jpeg;base64,([\w+/=]+)$/.exec(u); if (m) { const id = await store.addPhoto(new Blob([Uint8Array.from(atob(m[1]), c => c.charCodeAt(0))], { type: 'image/jpeg' })); photos.push(id); if (r.photoIds?.[i]) ids[r.photoIds[i]] = id; } }
+      for (const k in r.unsure || {}) { const u = r.unsure[k]; if (/^\d{1,3}$/.test(k) && ids[u?.p] && Array.isArray(u.b) && u.b.length === 4 && u.b.every(Number.isFinite)) unsure[k] = { p: ids[u.p], b: u.b }; }
+      await store.put({ id: /^[a-z0-9]{6,40}$/.test(r.id) ? r.id : uid(), title: S(r.title), cat: CATS.includes(r.cat) ? r.cat : '', servings: S(r.servings), time: S(r.time), ingredients: S(r.ingredients), steps: S(r.steps), photos, unsure, created: S(r.created), updated: S(r.updated) }); n++;
     }
     toast(n ? `${n} ${n === 1 ? 'Rezept' : 'Rezepte'} eingelesen.` : 'Alle Rezepte aus der Sicherung sind schon da.');
   } catch (err) { fail('Diese Datei ist keine lesbare Sicherung.', err); }
@@ -270,18 +384,19 @@ $('#restore').onchange = async e => {
 
 // ---------- Start
 function route() {
-  const h = location.hash.slice(1);
-  if (shown === 'liste') pos = scrollY;
-  const was = shown; shown = h.startsWith('r-') ? h : h === 'bearbeiten' || h === 'foto' ? h : 'liste';
-  if (!h.startsWith('r-')) { lock?.release?.(); lock = null; }
-  if (h.startsWith('r-')) view(h.slice(2)); else if (h === 'bearbeiten') edit(); else if (h === 'foto') photo(); else home();
+  const h = location.hash.slice(1), was = shown; if (busy && h !== 'bearbeiten') return;
+  if (was === 'liste') pos = scrollY;
+  shown = /^[rk]-/.test(h) || ['bearbeiten', 'foto', 'einstellungen'].includes(h) ? h : 'liste';
+  document.body.className = shown === 'foto' ? 'dark' : '';
+  if (!h.startsWith('k-')) { lock?.release?.(); lock = null; }
+  if (h.startsWith('r-')) view(h.slice(2)); else if (h.startsWith('k-')) cook(h.slice(2)); else if (h === 'bearbeiten') edit(); else if (h === 'foto') photo(); else if (h === 'einstellungen') settings(); else home();
   if (was !== shown) scrollTo(0, shown === 'liste' ? pos : 0);
 }
 function problem(e) {
   console.error(e); if (all) return toast('Die Verbindung zum Speicher ist unterbrochen.');
   app.innerHTML = '<div class="wrap load"><h2>Rezepte nicht erreichbar</h2><p>Der Speicher antwortet gerade nicht. Deine Rezepte sind nicht gelöscht. Lade die Seite neu.</p></div>';
 }
-if (window.claude?.use) claude.use('sample').then(async f => { if (f && (await f.limits()).images) { ai = f; if (hand && shown === 'bearbeiten' && !$('#raw')?.value) edit(); } }).catch(() => {});
+if (window.claude?.use) claude.use('sample').then(async f => { if (f && (await f.limits()).images) { ai = f; if (hand && shown === 'bearbeiten' && !busy) edit(true); } }).catch(() => {});
 (async () => {
   try {
     store = await Store.open();
@@ -289,6 +404,7 @@ if (window.claude?.use) claude.use('sample').then(async f => { if (f && (await f
       const first = !all; all = list.filter(r => r && r.title).map(r => ({ ...r, ingredients: r.ingredients || '', steps: r.steps || '' }));
       if (first) { addEventListener('hashchange', route); return route(); }
       if (shown === 'liste') document.activeElement?.id === 'q' ? items() : home();
+      else if (shown === 'einstellungen' && !$('#gkey')?.value) settings();
       else if (shown.startsWith('r-')) { const y = scrollY; view(shown.slice(2)); scrollTo(0, y); }
     }, problem);
   } catch (e) { problem(e); }

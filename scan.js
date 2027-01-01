@@ -70,7 +70,8 @@ const Scan = (() => {
   const mid = l => l.reduce((s, w) => s + w.y0 + w.y1, 0) / l.length / 2;
   const flat = ls => ls.map((l, i) => {
     const h = med(l.filter(w => w.t.length > 2).map(w => w.y1 - w.y0)), up = i && mid(l) - mid(ls[i - 1]);
-    return { t: [...l].sort((a, b) => a.x0 - b.x0).map(w => w.t).join(' '), h, p: !i || up > 2.1 * (h || 20) };
+    const ws = [...l].sort((a, b) => a.x0 - b.x0);
+    return { t: ws.map(w => w.t).join(' '), ws, h, p: !i || up > 2.1 * (h || 20) };
   });
   const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('Nicht geladen: ' + src)); }; document.head.append(s); });
   let engine, report = () => {};
@@ -89,9 +90,39 @@ const Scan = (() => {
     report = onProgress;
     const w = await start();
     await w.setParameters({ tessedit_pageseg_mode: '3' });
-    const { data } = await w.recognize(clean(c), {}, { text: true, blocks: true });
-    const rows = columns((data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines)).filter(l => l.confidence >= 30).map(l => l.words.map(w => ({ t: w.text, ...w.bbox }))));
-    return { rows, text: rows.map(r => (r.p ? '\n' : '') + r.t.trim()).join('\n').trim(), confidence: data.confidence };
+    const page = clean(c);
+    const { data } = await w.recognize(page, {}, { text: true, blocks: true });
+    const rows = columns((data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines)).filter(l => l.confidence >= 30).map(l => l.words.map(w => ({ t: w.text, c: w.confidence, ...w.bbox }))));
+    const all = rows.flatMap(r => r.ws), list = [], W = page.width, H = page.height;
+    for (const r of rows) r.ws.forEach((w, i) => {
+      if (w.c >= 62 || !/[A-Za-zÄÖÜäöüß0-9]/.test(w.t)) return;
+      const last = list[list.length - 1];
+      if (last && last.row === r && last.to === i - 1) { last.t += ' ' + w.t; last.to = i; last.r = r.ws[i + 1]?.t; last.box = [Math.min(last.box[0], w.y0 / H), last.box[1], Math.max(last.box[2], w.y1 / H), w.x1 / W]; return; }
+      list.push({ row: r, to: i, t: w.t, l: r.ws[i - 1]?.t, r: r.ws[i + 1]?.t, box: [w.y0 / H, w.x0 / W, w.y1 / H, w.x1 / W] });
+    });
+    // Mittlere Sicherheit, lange Wörter zählen mehr. Handschrift liegt deutlich unter Druck
+    const len = all.reduce((s, w) => s + w.t.length, 0), sure = len ? all.reduce((s, w) => s + w.c * w.t.length, 0) / len : 0;
+    return { rows, list: list.map(({ row, to, ...u }) => u), sure, words: all.length };
   }
-  return { load, rotate, crop, jpeg, read, start };
+  // Heller Zettel auf dunklerem Grund: größte helle Fläche suchen und ihren Rahmen vorschlagen
+  function paper(c) {
+    const f = 160 / Math.max(c.width, c.height), s = canvas(c.width * f, c.height * f), W = s.width, H = s.height, x = s.getContext('2d'); x.drawImage(c, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, H).data, g = new Uint8Array(W * H), hist = new Array(256).fill(0), whole = { x: 0, y: 0, w: 1, h: 1 };
+    for (let i = 0; i < g.length; i++) { g[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; hist[g[i]]++; }
+    let sum = 0, sb = 0, wb = 0, top = 0, cut = 128; hist.forEach((n, i) => { sum += n * i; });
+    for (let t = 0; t < 256; t++) { wb += hist[t]; const wf = g.length - wb; if (!wb || !wf) continue; sb += t * hist[t]; const v = wb * wf * (sb / wb - (sum - sb) / wf) ** 2; if (v > top) { top = v; cut = t; } }
+    let edge = 0, dark = 0; for (let y = 0; y < H; y++) for (let q = 0; q < W; q++) if (!y || !q || y === H - 1 || q === W - 1) { edge++; if (g[y * W + q] <= cut) dark++; }
+    if (dark / edge < .45) return whole;
+    const seen = new Uint8Array(W * H); let best = null;
+    for (let i = 0; i < g.length; i++) {
+      if (seen[i] || g[i] <= cut) continue; const st = [i], b = { n: 0, l: W, r: 0, t: H, u: 0 }; seen[i] = 1;
+      while (st.length) { const k = st.pop(), q = k % W, y = (k - q) / W; b.n++; b.l = Math.min(b.l, q); b.r = Math.max(b.r, q); b.t = Math.min(b.t, y); b.u = Math.max(b.u, y);
+        for (const [m, ok] of [[k - 1, q > 0], [k + 1, q < W - 1], [k - W, y > 0], [k + W, y < H - 1]]) if (ok && !seen[m] && g[m] > cut) { seen[m] = 1; st.push(m); } }
+      if (!best || b.n > best.n) best = b;
+    }
+    if (!best) return whole; const w = best.r - best.l + 1, h = best.u - best.t + 1;
+    if (w * h < W * H * .15 || best.n < w * h * .55) return whole;
+    const l = Math.max(0, best.l / W - .01), t = Math.max(0, best.t / H - .01); return { x: l, y: t, w: Math.min(1 - l, w / W + .02), h: Math.min(1 - t, h / H + .02) };
+  }
+  return { load, paper, rotate, crop, jpeg, read, start };
 })();

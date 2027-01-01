@@ -105,5 +105,65 @@
     if (f === 1) return line;
     return line.replace(LEAD, (_, ca, a, dash, b) => (ca || '') + fmt(val(a) * f) + (b ? dash + fmt(val(b) * f) : ''));
   }
-  root.Rezept = { parse, scale };
+
+  // ---------- Unsichere Stellen. Im Text stehen sie zwischen unsichtbaren Zeichen: Anfang, Nummer, Wort, Ende
+  const A = '\uE000', Z = '\uE001', chr = n => String.fromCharCode(0xE100 + n), SPOT = /\uE000([\uE100-\uE1FF])([^\uE000\uE001]*)\uE001/g;
+  const clean = s => String(s || '').replace(/\uE000[\uE100-\uE1FF]|[\uE000\uE001]/g, '');
+  const FIELDS = ['title', 'ingredients', 'steps'];
+  function spots(r) {
+    const out = [];
+    for (const f of FIELDS) for (const m of String(r[f] || '').matchAll(SPOT)) {
+      const from = r[f].lastIndexOf('\n', m.index) + 1; let to = r[f].indexOf('\n', m.index); if (to < 0) to = r[f].length;
+      out.push({ n: m[1].charCodeAt(0) - 0xE100, f, text: m[2], before: clean(r[f].slice(from, m.index)), after: clean(r[f].slice(m.index + m[0].length, to)) });
+    }
+    return out;
+  }
+  const settle = (r, n, text) => { for (const f of FIELDS) r[f] = String(r[f] || '').replace(SPOT, (m, c) => c === chr(n) ? text : m); };
+  // list: [{t: Wort, l: Wort davor, r: Wort danach, box}]. Sucht jede Stelle im fertig zerlegten Rezept wieder
+  function place(p, list, first) {
+    const kept = {}; let n = first;
+    const word = /[A-Za-zÄÖÜäöüß0-9½¼¾⅓⅔⅛]/;
+    for (const u of list) {
+      if (!u.t || n > 254) continue; let best = null;
+      for (const f of FIELDS) for (let i = p[f].indexOf(u.t); i >= 0; i = p[f].indexOf(u.t, i + 1)) {
+        const b = p[f].slice(0, i), a = p[f].slice(i + u.t.length);
+        if (b.lastIndexOf(A) > b.lastIndexOf(Z) || (word.test(u.t[0]) && word.test(b.slice(-1))) || (word.test(u.t.slice(-1)) && word.test(a[0] || ''))) continue;
+        const lw = clean(b).trim().split(/\s+/).pop() || '', rw = clean(a).trim().split(/\s+/)[0] || '', sc = (u.l && lw === u.l ? 2 : 0) + (u.r && rw === u.r ? 2 : 0) + (u.l || u.r ? 0 : 1);
+        if (!best || sc > best.sc) best = { f, i, sc };
+      }
+      if (!best) continue;
+      p[best.f] = p[best.f].slice(0, best.i) + A + chr(n) + u.t + Z + p[best.f].slice(best.i + u.t.length); kept[n++] = u.box || null;
+    }
+    return kept;
+  }
+  // Antwort einer KI: ((unsicher)) im Text, am Ende „Stellen:“ mit [ymin, xmin, ymax, xmax] von 0 bis 1000
+  function answer(text, first) {
+    const cut = text.search(/^\W*Stellen\W*:/mi), body = (cut < 0 ? text : text.slice(0, cut)).replace(/(\S+)\s*\[\?\]/g, '(($1))'), tail = cut < 0 ? '' : text.slice(cut);
+    const boxes = [...tail.matchAll(/\[\s*(\d+)\D+(\d+)\D+(\d+)\D+(\d+)\s*\]/g)].map(m => m.slice(1).map(v => Math.min(1000, +v) / 1000)).map(b => b[2] > b[0] && b[3] > b[1] ? b : null);
+    const list = [], flat = s => s.replace(/\(\(([^()]*)\)\)/g, '$1');
+    for (const m of body.matchAll(/\(\(([^()\n]+)\)\)/g)) list.push({ t: m[1].trim(), l: flat(body.slice(0, m.index)).trim().split(/\s+/).pop(), r: flat(body.slice(m.index + m[0].length)).trim().split(/\s+/)[0] });
+    if (boxes.length === list.length) list.forEach((u, i) => { u.box = boxes[i]; });
+    const p = parse(flat(body)); return { p, boxes: place(p, list, first) };
+  }
+
+  // ---------- Kochen
+  function minutes(s) {
+    const m = s.match(/(\d+(?:[.,]\d+)?|½|¼|¾)\s*(?:[-–]|bis)?\s*(\d+)?\s*(std|stunden?|h|min|minuten?)\b/i); if (!m) return 0;
+    const v = val(m[1]) * (/^(s|h)/i.test(m[3]) ? 60 : 1); return v >= 1 && v <= 1440 ? Math.round(v) : 0;
+  }
+  const plain = s => s.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const stem = w => w.length > 5 ? w.replace(/(ern|en|er|es|e|n|s)$/, '') : w.length > 4 ? w.replace(/[ens]$/, '') : w;
+  function needs(step, lines) {
+    const words = plain(step).split(/[^a-z0-9]+/).filter(Boolean);
+    return lines.filter(l => !/:$/.test(l)).filter(l => (l.replace(/\([^)]*\)/g, '').match(/[A-ZÄÖÜ][a-zäöüß]+/g) || []).some(w => {
+      if (/^(Prise|Pck|Pkt|Päckchen|Packung|Becher|Tassen?|Dosen?|Gläser|Glas|Bund|Zehen?|Scheiben?|Stück|Stangen?|Blatt|Liter|Msp|Würfel|Zweige?|Handvoll)$/.test(w)) return false;
+      const k = stem(plain(w)); return words.some(x => k.length < 4 ? x === k || (k === 'ei' && /^eier/.test(x)) : x.startsWith(k));
+    }));
+  }
+  function guess(title) {
+    const t = plain(title);
+    for (const [c, r] of [['Backen', /kuchen|torte|platzchen|kekse|muffin|brot|brotchen|geback|waffel|streusel|stollen|zopf/], ['Suppe & Salat', /suppe|salat|eintopf|bruhe/], ['Nachtisch', /pudding|creme|eis$|mousse|tiramisu|kompott|dessert/], ['Frühstück', /musli|porridge|marmelade|fruhstuck/], ['Getränk', /saft|smoothie|punsch|likor|limonade|tee$/], ['Hauptgericht', /auflauf|braten|gulasch|nudel|spaghetti|lasagne|pizza|schnitzel|curry|pfanne|risotto|linsen|fisch|rouladen|spatzle|pfannkuchen/]]) if (r.test(t)) return c;
+    return '';
+  }
+  root.Rezept = { parse, scale, clean, spots, settle, place, answer, minutes, needs, guess, SPOT };
 })(typeof self !== 'undefined' ? self : globalThis);
