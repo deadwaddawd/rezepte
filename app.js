@@ -37,11 +37,14 @@ Zubereitung:
 2. Zweiter Schritt.
 
 Lass Portionen oder Dauer weg, wenn sie nicht auf dem Foto stehen. Hat das Rezept keine Teile, lass deren Überschriften weg. Fehlt der Name, wähle einen kurzen passenden und markiere ihn.`;
-const PLACES = `\n\nSchreibe danach eine Zeile „Stellen:“ und darunter für jede Markierung, in derselben Reihenfolge, eine Zeile: zuerst wo sie auf dem Foto steht, als [ymin, xmin, ymax, xmax] mit Werten von 0 bis 1000, dahinter in höchstens zwölf Wörtern der Grund, zum Beispiel: [310, 80, 340, 210] Auf dem Blatt steht 5 kg, das ist sehr viel für 2 Eier.`;
+const PLACES = `\n\nSchreibe danach eine Zeile „Stellen:“ und darunter für jede Markierung, in derselben Reihenfolge, eine Zeile: zuerst wo sie auf dem Foto steht, als [ymin, xmin, ymax, xmax] mit Werten von 0 bis 1000, dahinter in Anführungszeichen Buchstabe für Buchstabe, was dort auf dem Foto steht, ohne jede Korrektur, und dann in höchstens zwölf Wörtern der Grund. Beispiel: [310, 80, 340, 210] „5 kg“: Das ist sehr viel für 2 Eier.`;
 const GERR = { key: 'Google nimmt den Schlüssel nicht an. Bitte prüfe ihn.', quota: 'Das Gratis-Kontingent bei Google ist gerade aufgebraucht. Versuch es später noch mal.', busy: 'Gemini ist gerade nicht erreichbar. Versuch es später noch mal.', net: 'Keine Verbindung zu Google. Prüfe das Internet und ob ein Werbeblocker die Seite stört.', denied: 'Google verweigert diesem Schlüssel den Zugriff. Lege in Google AI Studio einen neuen an.', place: 'Google bietet Gemini an deinem Standort nicht an. Falls ein VPN läuft, schalte es aus.', not_granted: 'Claude darf hier nicht lesen.', rate_limited: 'Dein Claude-Kontingent ist gerade aufgebraucht. Versuch es später noch mal.', session_expired: 'Bitte melde dich neu bei Claude an.' };
 let ai = null;
 const reader = () => Gemini.usable ? (Gemini.key() ? Gemini.read : null) : ai, aiName = Gemini.usable ? 'Gemini' : 'Claude';
 const mem = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+const VERSION = /v=(\d+)/.exec(document.querySelector('script[src*="app.js"]')?.src)?.[1] || '';
+// Das X sitzt auf jeder Seite links oben und bleibt beim Scrollen stehen
+const X = id => `<button class="close" id="${id}" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>`;
 let store, all = null, q = '', cat = '', draft = mem.get('entwurf'), shown = '', hand = null, busy = false, pos = 0, spot = null, raw = {}, lock;
 const ticks = {}, portions = {}, at = {};
 const html = s => esc(s).replace(Rezept.SPOT, (m, c, t) => `<mark data-n="${c.charCodeAt(0) - 0xE100}">${t}</mark>`);
@@ -87,21 +90,21 @@ function home() {
   const have = CATS.filter(c => all.some(r => r.cat === c));
   if (cat && !have.includes(cat)) cat = '';
   app.innerHTML = `<div class="wrap page"><div class="top"><span></span><button class="link" id="set">Einstellungen</button></div><h1>Meine Rezepte</h1>
-  ${draft ? `<div class="note"><p><b>${esc(clean(draft.title) || 'Neues Rezept')}</b> ist noch nicht gespeichert.</p><button class="link" id="cont">Weiter bearbeiten</button> <button class="link" id="drop">Verwerfen</button></div>` : ''}
+  ${job ? '<div class="note"><p>Ein Rezept wird gerade gelesen. Du bekommst Bescheid, wenn es fertig ist.</p><button class="link" id="cont">Ansehen</button> <button class="link" id="drop">Abbrechen</button></div>' : draft ? `<div class="note"><p><b>${esc(clean(draft.title) || 'Neues Rezept')}</b> ist noch nicht gespeichert.</p><button class="link" id="cont">Weiter bearbeiten</button> <button class="link" id="drop">Verwerfen</button></div>` : ''}
   ${all.length ? `<input id="q" type="search" aria-label="Rezepte durchsuchen" placeholder="Name oder Zutat suchen" value="${esc(q)}">${have.length > 1 ? `<div class="cats">${['', ...have].map(c => `<button data-c="${esc(c)}" aria-pressed="${c === cat}">${esc(c || 'Alle')}</button>`).join('')}</div>` : ''}<ul class="list" id="list"></ul>`
     : `<div class="empty"><h2>Fotografiere dein erstes Rezept</h2><p>Die App liest den Text, du prüfst kurz die unsicheren Stellen, fertig.</p></div>`}
-  <button class="link" id="type">Ohne Foto eintippen</button></div>
+  <button class="link" id="type">Ohne Foto eintippen</button><p class="meta ver">Version ${VERSION}</p></div>
   <div class="bar"><div><button class="main" id="photo">Neues Rezept</button></div></div>`;
   if (all.length) { items(); $('#q').oninput = e => { q = e.target.value; items(); }; }
   for (const b of $$('.cats button')) b.onclick = () => { cat = b.dataset.c; $$('.cats button').forEach(x => x.setAttribute('aria-pressed', x === b)); items(); };
   $('#photo').onclick = pick; $('#type').onclick = () => begin(); $('#set').onclick = () => go('einstellungen');
-  if (draft) { $('#cont').onclick = () => go('bearbeiten'); $('#drop').onclick = discard; }
+  if (draft) { $('#cont').onclick = () => go('bearbeiten'); $('#drop').onclick = job ? cancel : discard; }
 }
 
 // ---------- Einstellungen
 function settings() {
-  app.innerHTML = `<div class="wrap page"><div class="top"><button class="link" id="b">Zurück</button></div><h1>Einstellungen</h1>
-  ${Gemini.usable ? `<section class="sec"><h2>Handschrift lesen</h2>${Gemini.key() ? '<p>Gemini ist eingerichtet. Handschrift und schlecht lesbare Fotos schickt die App an Google, klar Gedrucktes liest sie selbst. Zuerst liest das schnelle Gemini, schwierige Rezepte gehen automatisch an das bessere.</p><p id="gmsg" role="status"></p><div class="row"><button class="second" id="gtest">Verbindung prüfen</button><button class="second" id="gdel">Schlüssel entfernen</button></div>'
+  app.innerHTML = `<div class="wrap page"><div class="top">${X('b')}</div><h1>Einstellungen</h1>
+  ${Gemini.usable ? `<section class="sec"><h2>Handschrift lesen</h2>${Gemini.key() ? '<p>Gemini ist eingerichtet. Handschrift und schlecht lesbare Fotos schickt die App an Google, klar Gedrucktes liest sie selbst.</p><p id="gmsg" role="status"></p><div class="row"><button class="second" id="gtest">Verbindung prüfen</button><button class="second" id="gdel">Schlüssel entfernen</button></div>'
     : '<p>Mit einem eigenen Schlüssel aus <a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> liest Gemini handgeschriebene Rezepte. In der Gratisstufe darf Google die Fotos zur Verbesserung seiner Produkte nutzen.</p><label class="f" for="gkey">Gemini-Schlüssel</label><input class="t" id="gkey" type="password" autocomplete="off" spellcheck="false"><p id="gmsg" role="status">Er bleibt in diesem Browser und kommt nicht in die Sicherung.</p><button class="main" id="gsave">Prüfen und speichern</button>'}</section>` : ''}
   <section class="sec"><h2>Sicherung</h2><p>${store.shared ? 'Deine Rezepte liegen in dieser Seite und sind auf jedem Gerät da, auf dem du sie öffnest.' : 'Deine Rezepte liegen nur in diesem Browser. Lade ab und zu eine Sicherung herunter, dann gehen sie nicht verloren.'}</p><div class="row">${all.length ? '<button class="second" id="save">Herunterladen</button>' : ''}<button class="second" id="load">Einlesen</button></div></section>
   <section class="sec"><h2>Testmodus</h2><p>Zeigt an Beispielen, wie gut die App Handschrift liest und wo sie unsicher ist.</p><button class="second" id="dev">Testmodus öffnen</button></section></div>`;
@@ -114,7 +117,7 @@ function settings() {
   };
   if ($('#gtest')) $('#gtest').onclick = async e => {
     const b = e.target, m = $('#gmsg'); b.disabled = true; m.textContent = 'Wird geprüft …';
-    const r = await Gemini.check(); m.innerHTML = r.map(x => `<b>${x.name}:</b> ${x.error ? esc(why(x.error)) : 'funktioniert'}`).join('<br>'); b.disabled = false;
+    try { await Gemini.check(); m.textContent = 'Gemini funktioniert.'; } catch (x) { m.textContent = why(x); } b.disabled = false;
   };
   if ($('#gdel')) $('#gdel').onclick = async () => { await Gemini.save(''); settings(); toast('Schlüssel entfernt.'); };
   if ($('#save')) $('#save').onclick = backup; $('#load').onclick = () => $('#restore').click();
@@ -129,7 +132,7 @@ const ticking = tick => { for (const x of $$('.ings input')) x.onchange = () => 
 function view(id) {
   const r = find(id); if (!r) return gone();
   const base = parseInt(r.servings) || 0, n = portions[id] || base, f = factor(r), tick = ticks[id] ||= new Set(), open = spots(r).length, steps = paras(r.steps);
-  app.innerHTML = `<div class="wrap page"><div class="top"><button class="link" id="b">Zurück</button><button class="link" id="e">Bearbeiten</button></div><h1>${esc(clean(r.title))}</h1><p class="meta">${[r.cat, r.time].filter(Boolean).map(esc).join(', ')}</p>
+  app.innerHTML = `<div class="wrap page"><div class="top">${X('b')}<button class="link" id="e">Bearbeiten</button></div><h1>${esc(clean(r.title))}</h1><p class="meta">${[r.cat, r.time].filter(Boolean).map(esc).join(', ')}</p>
   ${open ? `<button class="warn" id="chk">${open === 1 ? 'Eine Stelle ist' : open + ' Stellen sind'} noch unsicher. Jetzt prüfen</button>` : ''}
   ${lines(r.ingredients).length ? `<section class="sec"><div class="row"><h2>Zutaten</h2>${base ? `<div class="step"><button id="m" aria-label="Eine Portion weniger">−</button><b>${count(n)}</b><button id="p" aria-label="Eine Portion mehr">+</button></div>` : ''}</div>${ingList(r, tick, f)}</section>` : ''}
   ${steps.length ? `<section class="sec"><h2>Zubereitung</h2><ol class="steps">${steps.map(s => `<li><span>${html(s).replace(/\n/g, '<br>')}</span></li>`).join('')}</ol></section>` : ''}
@@ -154,7 +157,7 @@ function cook(id) {
   const steps = paras(r.steps), f = factor(r), tick = ticks[id] ||= new Set(), i = at[id] = Math.min(at[id] || 0, steps.length - 1);
   if (i < 0) return go('r-' + id);
   const s = clean(steps[i]), need = Rezept.needs(s, lines(clean(r.ingredients))).map(l => scale(l.trim(), f)), min = Rezept.minutes(s), last = i === steps.length - 1;
-  app.innerHTML = `<div class="cook page"><div class="top"><button class="link" id="b">Beenden</button><span>Schritt ${i + 1} von ${steps.length}</span></div>
+  app.innerHTML = `<div class="cook page"><div class="top">${X('b')}<span>Schritt ${i + 1} von ${steps.length}</span></div>
   <div class="two"><aside><h2>${esc(clean(r.title))}</h2>${ingList(r, tick, f)}</aside><section><div class="dots" aria-hidden="true">${steps.map((_, k) => `<i class="${k <= i ? 'a' : ''}"></i>`).join('')}</div>
   <p class="big" id="now" tabindex="-1">${html(steps[i]).replace(/\n/g, '<br>')}</p>${need.length ? `<p class="need">Dafür: ${need.map(esc).join(', ')}</p>` : ''}
   <div id="clock"></div>${min ? `<button class="second wide" id="go">Wecker: ${min < 60 || min % 60 ? min + (min === 1 ? ' Minute' : ' Minuten') : min / 60 + (min === 60 ? ' Stunde' : ' Stunden')}</button>` : ''}</section></div></div>
@@ -191,7 +194,7 @@ const Clock = (() => {
 const keep = () => mem.set('entwurf', draft);
 const blank = () => ({ id: uid(), isNew: true, title: '', cat: '', servings: '', time: '', ingredients: '', steps: '', photos: [], was: [], unsure: {} });
 function begin(r) {
-  if (draft && (r ? draft.id !== r.id : true)) { if (r) toast(`Erst „${clean(draft.title) || 'Neues Rezept'}“ speichern oder verwerfen.`); return go('bearbeiten'); }
+  if (draft && (r ? draft.id !== r.id : true)) { if (job) toast('Ein Rezept wird noch gelesen.'); else if (r) toast(`Erst „${clean(draft.title) || 'Neues Rezept'}“ speichern oder verwerfen.`); return go('bearbeiten'); }
   if (!draft) { draft = r ? { ...structuredClone(r), photos: [...(r.photos || [])], was: [...(r.photos || [])], unsure: { ...(r.unsure || {}) } } : blank(); hand = spot = null; raw = {}; keep(); }
   go('bearbeiten');
 }
@@ -201,6 +204,12 @@ function discard() {
   const d = draft; draft = hand = spot = null; keep(); go(d.isNew ? 'liste' : 'r-' + d.id);
   toast(d.isNew ? 'Rezept verworfen.' : 'Änderungen verworfen.', 'Rückgängig', () => { if (draft) drop(fresh(d)); else { draft = d; keep(); go('bearbeiten'); } }, () => drop(fresh(d)));
 }
+// X beim Bearbeiten: Angefangenes bleibt als Entwurf liegen, Unverändertes wird einfach geschlossen
+function leave() {
+  const d = draft, o = find(d.id), to = d.isNew ? 'liste' : 'r-' + d.id, same = o && ['title', 'ingredients', 'steps', 'servings', 'time', 'cat'].every(k => (o[k] || '') === (d[k] || '')) && String(o.photos || []) === String(d.photos);
+  if (same || (d.isNew && !d.photos.length && !(d.title + d.ingredients + d.steps).trim())) { draft = hand = spot = null; raw = {}; keep(); return go(to); }
+  go(to); toast('Als Entwurf gemerkt.', 'Weiter bearbeiten', () => go('bearbeiten'));
+}
 const block = (k, label, hint, split) => {
   const list = split(draft[k]); if (!list.length) raw[k] = true;
   return `<section class="sec"><div class="row"><h2>${label}</h2>${list.length ? `<button class="link" data-raw="${k}">${raw[k] ? 'Fertig' : 'Als Text bearbeiten'}</button>` : ''}</div>${raw[k] ? `<textarea id="t-${k}" data-k="${k}" rows="${k === 'steps' ? 8 : 6}" aria-label="${label}" placeholder="${hint}">${esc(clean(draft[k]))}</textarea>`
@@ -208,12 +217,13 @@ const block = (k, label, hint, split) => {
 };
 function edit(keepScroll) {
   if (!draft) return go('liste');
+  if (job) return waiting();
   const d = draft, y = scrollY, list = spots(d); d.unsure ||= {};
   if (!list.some(s => s.n === spot)) spot = list[0]?.n ?? null;
   const cur = list.find(s => s.n === spot), box = cur && d.unsure[cur.n];
-  app.innerHTML = `<div class="wrap page"><div class="top"><button class="link" id="x">Verwerfen</button></div>
+  app.innerHTML = `<div class="wrap page"><div class="top">${X('close')}<button class="link" id="x">Verwerfen</button></div>
   ${hand ? panel() : ''}
-  ${cur ? `<section class="check" aria-label="Unsichere Stelle prüfen"><h2>${list.length === 1 ? '1 Stelle prüfen' : list.length + ' Stellen prüfen'}</h2>${box?.w ? `<p class="why">${esc(box.w)}</p>` : ''}<canvas id="cut" hidden></canvas>
+  ${cur ? `<section class="check" aria-label="Unsichere Stelle prüfen"><h2>${list.length === 1 ? '1 Stelle prüfen' : list.length + ' Stellen prüfen'}</h2>${box?.w ? `<p class="why">${esc(reason(box.w))}</p>` : ''}<div id="look" hidden><div><img alt="Foto vom Rezept an dieser Stelle"><i hidden></i></div></div><p id="looktip" hidden>${box?.x ? '' : 'Ungefähr hier. '}Verschieben zum Suchen, antippen zum Vergrößern oder Verkleinern.</p>
     <label for="fix">${cur.before || cur.after ? `${esc(cur.before.slice(-60))}<mark>${esc(cur.text)}</mark>${esc(cur.after.slice(0, 60))}` : 'Richtig gelesen?'}</label>
     <div class="fix"><input class="t" id="fix" value="${esc(cur.text)}" autocomplete="off" autocapitalize="off" enterkeyhint="done"><button class="second" id="yes">Stimmt</button></div></section>` : ''}
   <label class="f" for="title">Name</label><input class="t name" id="title" value="${esc(clean(d.title))}" autocomplete="off" enterkeyhint="done">
@@ -224,7 +234,7 @@ function edit(keepScroll) {
   <div class="bar"${hand ? ' hidden' : ''}><div><button class="main" id="ok">Speichern</button></div></div>`;
   pics(); if (keepScroll) scrollTo(0, y);
   if (cur) {
-    if (box && d.photos.includes(box.p)) cutout(box);
+    if (box && d.photos.includes(box.p)) look(box);
     const inp = $('#fix'), yes = $('#yes'); inp.oninput = () => { yes.textContent = inp.value.trim() === cur.text ? 'Stimmt' : 'Ändern'; };
     const done = () => {
       const old = { title: d.title, ingredients: d.ingredients, steps: d.steps }, n = cur.n; settle(d, n, inp.value.trim()); spot = list[list.findIndex(s => s.n === n) + 1]?.n ?? null; keep(); edit(true);
@@ -238,7 +248,7 @@ function edit(keepScroll) {
   for (const b of $$('[data-raw]')) b.onclick = () => { raw[b.dataset.raw] = !raw[b.dataset.raw]; edit(true); };
   for (const b of $$('[data-line]')) b.onclick = () => lineEdit(b);
   for (const b of $$('.cats.all button')) b.onclick = () => { d.cat = d.cat === b.dataset.c ? '' : b.dataset.c; keep(); $$('.cats.all button').forEach(x => x.setAttribute('aria-pressed', x.dataset.c === d.cat)); };
-  $('#x').onclick = discard; $('#more').onclick = pick; if ($('#again')) $('#again').onclick = () => reread();
+  $('#close').onclick = leave; $('#x').onclick = discard; $('#more').onclick = pick; if ($('#again')) $('#again').onclick = () => reread();
   for (const b of $$('[data-rm]')) b.onclick = () => {
     const i = +b.dataset.rm, p = d.photos[i]; d.photos.splice(i, 1); if (hand === p) hand = null; keep(); edit(true);
     toast('Foto entfernt.', 'Rückgängig', () => { if (draft === d) { d.photos.splice(i, 0, p); keep(); edit(true); } }, () => { if (!d.was.includes(p)) drop([p]); });
@@ -255,14 +265,17 @@ function lineEdit(b) {
   // erst nach dem laufenden Tipp neu zeichnen, sonst geht der Druck auf einen Knopf verloren
   t.onblur = () => { put(); setTimeout(() => { if (shown === 'bearbeiten' && draft && !busy && !document.activeElement?.matches?.('textarea,input')) edit(true); }, 250); };
 }
-async function cutout(box) {
-  const c = $('#cut'); try {
-    const im = new Image(); im.src = await store.url(box.p); await im.decode(); if (!c.isConnected) return;
-    const [t, l, b, r] = box.b, W = im.naturalWidth, H = im.naturalHeight, w = Math.min(W, Math.max((r - l) * W * 2.2, W * .55, (b - t) * H * 7)), h = Math.min(H, w * .34), cx = (l + r) / 2 * W, cy = (t + b) / 2 * H;
-    const x0 = Math.max(0, Math.min(W - w, cx - w / 2)), y0 = Math.max(0, Math.min(H - h, cy - h / 2)), s = 900 / w, g = c.getContext('2d');
-    c.width = 900; c.height = h * s; g.drawImage(im, x0, y0, w, h, 0, 0, c.width, c.height);
-    const m = 8; g.fillStyle = '#ffd34d66'; g.fillRect((l * W - x0) * s - m, (t * H - y0) * s - m, (r - l) * W * s + 2 * m, (b - t) * H * s + 2 * m); c.hidden = false;
-  } catch (e) { console.error(e); }
+// Das Foto zur Stelle. Die Texterkennung im Browser kennt den Ort genau (x), eine KI schätzt ihn nur. Dann zeigen wir
+// einen großen, verschiebbaren Ausschnitt und markieren nichts, statt auf eine falsche Stelle zu zeigen
+async function look(box) {
+  const w = $('#look'), im = w.querySelector('img'), hit = w.querySelector('i'), [t, l, b, r] = box.b || [0, 0, 0, 1];
+  try { im.src = await store.url(box.p); await im.decode(); } catch (e) { console.error(e); return; }
+  if (!w.isConnected) return; w.hidden = false; $('#looktip').hidden = false;
+  let near = box.x ? 2.2 : 1.5, now = near;
+  const show = (z, cx, cy) => { now = z; w.firstElementChild.style.width = z * 100 + '%'; w.scrollLeft = cx * w.scrollWidth - w.clientWidth / 2; w.scrollTop = cy * w.scrollHeight - w.clientHeight / 2; };
+  if (box.x && box.b) { hit.hidden = false; Object.assign(hit.style, { top: t * 100 + '%', left: l * 100 + '%', height: (b - t) * 100 + '%', width: (r - l) * 100 + '%' }); }
+  show(near, (l + r) / 2, (t + b) / 2);
+  w.onclick = e => { const R = w.firstElementChild.getBoundingClientRect(), cx = (e.clientX - R.left) / R.width, cy = (e.clientY - R.top) / R.height; show(now === 1 ? 2.5 : 1, cx, cy); };
 }
 async function save(e) {
   const d = draft; if (!clean(d.title).trim()) { toast('Gib dem Rezept noch einen Namen.'); return $('#title').focus(); }
@@ -279,11 +292,13 @@ async function save(e) {
 }
 // Erkanntes übernehmen; bei einer weiteren Seite wird angehängt
 const nextSpot = () => Math.max(0, ...Object.keys(draft.unsure ||= {}).map(Number), ...spots(draft).map(s => s.n)) + 1;
-function fill(p, boxes, photo, notes = {}) {
+// „5 kg“: Grund. Vorn steht, was die KI auf dem Blatt gelesen hat
+const reason = w => { const m = /^[„"“”»«]([^„"“”»«]+)[“"”»«]\s*[:.,–-]?\s*(.*)$/.exec(w); return m ? `Auf dem Blatt steht wohl „${m[1]}“. ${m[2]}`.trim() : w; };
+function fill(p, boxes, photo, notes = {}, exact) {
   for (const k of ['title', 'servings', 'time']) if (!draft[k] && p[k]) draft[k] = p[k];
   if (p.ingredients) draft.ingredients = [draft.ingredients.trim(), p.ingredients].filter(Boolean).join('\n');
   if (p.steps) draft.steps = [draft.steps.trim(), p.steps].filter(Boolean).join('\n\n');
-  for (const n in boxes) draft.unsure[n] = boxes[n] ? { p: photo, b: boxes[n], ...(notes[n] ? { w: notes[n] } : {}) } : null;
+  for (const n in boxes) draft.unsure[n] = photo ? { p: photo, ...(boxes[n] ? { b: boxes[n] } : {}), ...(exact ? { x: 1 } : {}), ...(notes[n] ? { w: notes[n] } : {}) } : null;
   draft.cat ||= Rezept.guess(clean(draft.title)); raw = {}; spot = null; keep();
 }
 const verdict = () => { const n = spots(draft).length; return n ? '' : 'Alles gelesen. Wirf noch kurz einen Blick darüber.'; };
@@ -300,29 +315,48 @@ function bindPanel() {
   $('#split').onclick = () => { const t = $('#raw').value.trim(); if (!t || t === TASK) { $('#raw').focus(); return toast('Füge zuerst die Antwort ein.'); } const { p, boxes, notes } = Rezept.answer(t, nextSpot()); fill(p, boxes, hand, notes); hand = null; edit(); scrollTo(0, 0); toast(verdict() || 'Übernommen.'); };
   $('#nohand').onclick = () => { hand = null; edit(); $('#title').focus(); };
 }
-async function askAI(id, best) {
+async function askAI(id, signal) {
   const img = await (await fetch(await store.url(id))).blob();
-  const { text } = await reader()(TASK + PLACES, { images: img.type.startsWith('image/') ? img : new Blob([img], { type: 'image/jpeg' }), best, onHard: () => { const h = $('.wait h2'); if (h) h.textContent = 'Schwer zu lesen, die bessere KI schaut genauer hin …'; } });
+  const { text } = await reader()(TASK + PLACES, { images: img.type.startsWith('image/') ? img : new Blob([img], { type: 'image/jpeg' }), signal });
   const a = Rezept.answer(text, nextSpot()); if (!a.p.ingredients && !a.p.steps) throw Object.assign(new Error('leer'), { code: 'empty' }); return a;
 }
 const why = e => e.code === 'empty' ? 'Auf dem Foto war kein Rezept lesbar. Versuch ein schärferes Foto.' : (GERR[e.code] || 'Das Lesen hat nicht geklappt. Versuch es noch mal.') + (e.detail ? ` (Google meldet: ${e.detail})` : '');
+// ---------- Lesen läuft im Hintergrund: man kann stöbern, kochen oder abbrechen. job ist immer nur der aktuelle Lesevorgang
+let job = null;
+function begun(text, isNew) { handMsg = ''; job = { text, isNew, ctl: new AbortController() }; return job; }
+function say(j, text, p) {
+  Object.assign(j, { text, p }); if (job !== j || shown !== 'bearbeiten') return;
+  const h = $('.wait h2'), b = $('#bar'); if (h && h.textContent !== text) h.textContent = text; if (b) p == null ? b.removeAttribute('value') : b.value = p;
+}
+function waiting() {
+  app.innerHTML = `<div class="wrap"><div class="top">${X('close')}</div><div class="wait"><h2 role="status">${esc(job.text)}</h2><progress id="bar"></progress><button class="second wide" id="away">Solange weiterstöbern</button><button class="link" id="stop">Abbrechen</button></div></div>`;
+  if (job.p != null) $('#bar').value = job.p; $('#away').onclick = $('#close').onclick = () => go('liste'); $('#stop').onclick = cancel;
+}
+function cancel() {
+  const j = job; if (!j) return; job = null; j.ctl.abort();
+  if (j.isNew) { const photo = draft.photos.at(-1); discard(); hand = photo || null; } else { hand = null; if (shown === 'bearbeiten') edit(); else home(); toast('Lesen abgebrochen.'); }
+}
+function ended(j, msg, label, fn) {
+  job = null; keep();
+  if (shown === 'bearbeiten') { edit(); scrollTo(0, 0); if (msg) toast(msg, label, fn); return; }
+  if (shown === 'liste' && document.activeElement?.id !== 'q') { const y = scrollY; home(); scrollTo(0, y); }
+  toast(hand ? 'Das Rezept ließ sich nicht lesen.' : 'Das Rezept ist fertig gelesen.', 'Ansehen', () => go('bearbeiten'));
+}
 // Ein Foto noch einmal mit KI lesen. Ohne Angabe ersetzt das den bisherigen Text
 async function reread(one) {
-  if (busy) return; busy = true; const d = draft, old = structuredClone(d), list = one ? [one] : [...d.photos];
-  wait(`${aiName} liest das Rezept …`);
+  if (busy || job) return; const d = draft, old = structuredClone(d), list = one ? [one] : [...d.photos], j = begun(`${aiName} liest das Rezept …`, false);
+  edit(); scrollTo(0, 0);
   try {
-    const got = []; for (const p of list) got.push([p, await askAI(p, !one)]);
+    const got = []; for (const p of list) { got.push([p, await askAI(p, j.ctl.signal)]); if (job !== j) return; }
     if (!one) Object.assign(d, { title: '', ingredients: '', steps: '', servings: '', time: '', unsure: {} });
     for (const [p, a] of got) { // Nummern neu vergeben, damit mehrere Seiten sich nicht überschneiden
       const base = nextSpot(), boxes = {}, notes = {}; let k = 0; const map = {};
       for (const f of ['title', 'ingredients', 'steps']) a.p[f] = a.p[f].replace(Rezept.SPOT, (m, c, t) => { const n = c.charCodeAt(0) - 0xE100; map[n] ??= base + k++; boxes[map[n]] = a.boxes[n]; notes[map[n]] = a.notes[n]; return '\uE000' + String.fromCharCode(0xE100 + map[n]) + t + '\uE001'; });
       fill(a.p, boxes, p, notes);
     }
-    hand = null; handMsg = ''; busy = false; edit(); scrollTo(0, 0);
-    if (one) { if (verdict()) toast(verdict()); } else toast('Neu gelesen.', 'Rückgängig', () => { if (draft === d) { Object.assign(d, old); keep(); edit(); } });
-  } catch (e) { console.error(e); busy = false; handMsg = why(e); edit(); if (!one) toast(handMsg); }
+    hand = null; if (one) ended(j, verdict()); else ended(j, 'Neu gelesen.', 'Rückgängig', () => { if (draft === d) { Object.assign(d, old); keep(); edit(); } });
+  } catch (e) { if (job !== j) return; console.error(e); handMsg = why(e); if (!one) hand = null; else hand = one; ended(j, one ? '' : handMsg); }
 }
-const wait = text => { app.innerHTML = `<div class="wrap wait"><h2 role="status">${esc(text)}</h2><progress id="bar"></progress></div>`; scrollTo(0, 0); };
 
 // ---------- Foto: Rahmen vorschlagen, dann liest die App von selbst
 let shot, box;
@@ -333,13 +367,14 @@ addEventListener('drop', e => { e.preventDefault(); incoming([...e.dataTransfer.
 addEventListener('paste', e => incoming([...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'))));
 async function incoming(f) {
   if (!f || busy || !all) return;
+  if (job) { toast('Das letzte Rezept wird noch gelesen.'); return go('bearbeiten'); }
   if (draft && shown !== 'bearbeiten') { toast(`Erst „${clean(draft.title) || 'Neues Rezept'}“ speichern oder verwerfen.`); return go('bearbeiten'); }
   try { shot = await Scan.load(f); } catch (err) { return fail('Dieses Bild lässt sich nicht öffnen.', err); }
   box = Scan.paper(shot); Scan.start().catch(() => {}); go('foto');
 }
 function photo() {
   if (!shot) return go(draft ? 'bearbeiten' : 'liste');
-  app.innerHTML = `<div class="shoot"><div class="top"><button class="link" id="x">Abbrechen</button><button class="link" id="rot">Drehen</button></div>
+  app.innerHTML = `<div class="shoot"><div class="top">${X('x')}<button class="link" id="rot">Drehen</button></div>
   <div class="crop"><div class="clip"><div></div></div><div class="box"><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div></div>
   <h2>Ist das Rezept ganz im Rahmen?</h2></div><div class="bar night"><div><button class="main" id="take">Übernehmen</button></div></div>`;
   const b = $('.box'), shade = $('.clip div'); $('.crop').prepend(shot);
@@ -364,19 +399,20 @@ function photo() {
 // Sauberer Druck liegt über 90. Darunter liest eine KI besser, ohne KI nehmen wir auch mittelmäßigen Text an und markieren Unsicheres
 const sureFrom = () => reader() ? 85 : 62;
 async function take() {
-  if (busy) return; busy = true; const cut = Scan.crop(shot, box); shot = null;
-  wait('Das Rezept wird gelesen …'); draft ||= blank(); draft.unsure ||= {}; hand = spot = null; handMsg = '';
+  if (busy || job) return; const cut = Scan.crop(shot, box), isNew = !draft, d = draft ||= blank(), j = begun('Das Rezept wird gelesen …', isNew); shot = null;
+  d.unsure ||= {}; hand = spot = null; history.replaceState(null, '', '#bearbeiten'); route();
   let id, msg = '', o = null;
-  try { id = await store.addPhoto(await Scan.jpeg(cut)); draft.photos.push(id); keep(); } catch (e) { console.error(e); msg = 'Das Foto konnte nicht gespeichert werden.'; }
-  try { o = await Scan.read(cut, p => { const b = $('#bar'); if (b) b.value = p; }); } catch (e) { console.error(e); }
-  let p = o && o.words > 5 ? Rezept.parse(o.rows) : null;
-  if (p && o.sure >= sureFrom() && (p.ingredients || p.steps)) { const boxes = Rezept.place(p, o.list, nextSpot()); fill(p, boxes, id); msg ||= verdict(); }
+  try { id = await store.addPhoto(await Scan.jpeg(cut)); if (job !== j) return drop([id]); d.photos.push(id); keep(); } catch (e) { if (job !== j) return; console.error(e); msg = 'Das Foto konnte nicht gespeichert werden.'; }
+  try { o = await Scan.read(cut, p => say(j, j.text, p)); } catch (e) { console.error(e); }
+  if (job !== j) return;
+  const p = o && o.words > 5 ? Rezept.parse(o.rows) : null;
+  if (p && o.sure >= sureFrom() && (p.ingredients || p.steps)) { const boxes = Rezept.place(p, o.list, nextSpot()); fill(p, boxes, id, {}, true); msg ||= verdict(); }
   else if (id) {
     hand = id;
-    if (reader()) { const h = $('.wait h2'); if (h) h.textContent = `${aiName} liest genauer nach …`; $('#bar')?.removeAttribute('value');
-      try { const a = await askAI(id); fill(a.p, a.boxes, id, a.notes); hand = null; msg ||= verdict(); } catch (e) { console.error(e); handMsg = why(e); } }
+    if (reader()) { say(j, `${aiName} liest das Rezept …`);
+      try { const a = await askAI(id, j.ctl.signal); if (job !== j) return; fill(a.p, a.boxes, id, a.notes); hand = null; msg ||= verdict(); } catch (e) { if (job !== j) return; console.error(e); handMsg = why(e); } }
   }
-  busy = false; keep(); history.replaceState(null, '', '#bearbeiten'); route(); if (msg) toast(msg);
+  ended(j, msg);
 }
 
 // ---------- Sicherung
@@ -401,7 +437,7 @@ $('#restore').onchange = async e => {
       if (!S(r.title) || find(r.id)) continue;
       const photos = [], ids = {}, unsure = {};
       for (const [i, u] of (r.photos || []).entries()) { const m = /^data:image\/jpeg;base64,([\w+/=]+)$/.exec(u); if (m) { const id = await store.addPhoto(new Blob([Uint8Array.from(atob(m[1]), c => c.charCodeAt(0))], { type: 'image/jpeg' })); photos.push(id); if (r.photoIds?.[i]) ids[r.photoIds[i]] = id; } }
-      for (const k in r.unsure || {}) { const u = r.unsure[k]; if (/^\d{1,3}$/.test(k) && ids[u?.p] && Array.isArray(u.b) && u.b.length === 4 && u.b.every(Number.isFinite)) unsure[k] = { p: ids[u.p], b: u.b, ...(typeof u.w === 'string' ? { w: u.w.slice(0, 200) } : {}) }; }
+      for (const k in r.unsure || {}) { const u = r.unsure[k]; if (/^\d{1,3}$/.test(k) && ids[u?.p] && (u.b == null || Array.isArray(u.b) && u.b.length === 4 && u.b.every(Number.isFinite))) unsure[k] = { p: ids[u.p], ...(u.b ? { b: u.b } : {}), ...(u.x ? { x: 1 } : {}), ...(typeof u.w === 'string' ? { w: u.w.slice(0, 200) } : {}) }; }
       await store.put({ id: /^[a-z0-9]{6,40}$/.test(r.id) ? r.id : uid(), title: S(r.title), cat: CATS.includes(r.cat) ? r.cat : '', servings: S(r.servings), time: S(r.time), ingredients: S(r.ingredients), steps: S(r.steps), photos, unsure, created: S(r.created), updated: S(r.updated) }); n++;
     }
     toast(n ? `${n} ${n === 1 ? 'Rezept' : 'Rezepte'} eingelesen.` : 'Alle Rezepte aus der Sicherung sind schon da.');
@@ -415,7 +451,7 @@ function route() {
   shown = /^[rk]-/.test(h) || ['bearbeiten', 'foto', 'einstellungen', 'test'].includes(h) ? h : 'liste';
   document.body.className = shown === 'foto' ? 'dark' : '';
   if (!h.startsWith('k-')) { lock?.release?.(); lock = null; }
-  if (h.startsWith('r-')) view(h.slice(2)); else if (h.startsWith('k-')) cook(h.slice(2)); else if (h === 'bearbeiten') edit(); else if (h === 'foto') photo(); else if (h === 'einstellungen') settings(); else if (h === 'test') Dev.show(app, { sureFrom, TASK, PLACES, reader, aiName, why, esc, html, go, toast }); else home();
+  if (h.startsWith('r-')) view(h.slice(2)); else if (h.startsWith('k-')) cook(h.slice(2)); else if (h === 'bearbeiten') edit(); else if (h === 'foto') photo(); else if (h === 'einstellungen') settings(); else if (h === 'test') Dev.show(app, { sureFrom, TASK, PLACES, reader, aiName, why, esc, html, go, toast, X }); else home();
   if (was !== shown) scrollTo(0, shown === 'liste' ? pos : 0);
 }
 function problem(e) {
@@ -428,6 +464,8 @@ if (window.claude?.use) claude.use('sample').then(async f => { if (f && (await f
     store = await Store.open();
     await store.watch(list => {
       const first = !all; all = list.filter(r => r && r.title).map(r => ({ ...r, ingredients: r.ingredients || '', steps: r.steps || '' }));
+      // Wurde die App beim Lesen geschlossen, liegt das Foto noch ungelesen im Entwurf
+      if (first && draft?.photos?.length && !clean(draft.title + draft.ingredients + draft.steps).trim()) { hand = draft.photos.at(-1); handMsg = 'Das Lesen wurde unterbrochen. Das Foto ist noch da.'; }
       if (first) { addEventListener('hashchange', route); return route(); }
       if (shown === 'liste') document.activeElement?.id === 'q' ? items() : home();
       else if (shown === 'einstellungen' && !$('#gkey')?.value) settings();
