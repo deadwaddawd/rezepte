@@ -11,7 +11,7 @@ So gehst du vor:
 - Sprache: Korrigiere Rechtschreibung, Zeichensetzung und holprige oder abgebrochene Sätze. Der Sinn bleibt gleich. Markennamen und Erklärungen in runden Klammern bleiben stehen, zum Beispiel „Sustin (Maisena)“. Übersetze nichts.
 - Abkürzungen: Schreibe sie aus. Beispiele: „Päck.“ wird „Päckchen“, „Backp.“ wird „Backpulver“, „Puddingp.“ wird „Puddingpulver“, „Messersp.“ wird „Messerspitze“, „EL“ wird „Esslöffel“, „TL“ wird „Teelöffel“, „ltr“ wird „Liter“, „Min.“ wird „Minuten“, „u.“ wird „und“. Nur g, kg und ml bleiben kurz, aus „gr.“ wird „g“.
 - Zutaten: Eine Zutat pro Zeile, immer mit ihrer Menge davor. Stehen mehrere Zutaten in einer Zeile, trenne sie. Ist eine Zutat auf zwei Zeilen verteilt, füge sie zusammen. Gibt es mehrere Teile wie Teig, Creme und Verzierung, setze über jeden Teil eine eigene Zeile mit Doppelpunkt, zum Beispiel „Für den Teig:“. Fehlt eine Zutatenliste, stelle sie aus dem Text zusammen.
-- Zubereitung: Jeder Arbeitsschritt bekommt eine eigene Nummer und ein bis drei ganze Sätze. Keine Überschriften zwischen den Schritten.
+- Zubereitung: Teile sie in Arbeitsschritte. Jeder bekommt eine Nummer und eine kurze Überschrift mit Doppelpunkt, zum Beispiel „1. Teig rühren:“. Dahinter stehen die Handgriffe in der richtigen Reihenfolge, jeder als eigener kurzer Satz in der Form „Butter schaumig rühren. Zucker und Eier dazugeben.“ Lass dabei keinen Handgriff weg. Mengen, die nur im Text der Zubereitung stehen, behältst du.
 - Mengen, Zeiten und Temperaturen: Ändere, ergänze oder streiche sie nie. Wirkt eine davon unlogisch, schreibe sie so ab, wie sie dasteht, und markiere sie.
 - Erfinde nichts dazu. Stehen mehrere Rezepte auf dem Foto, nimm nur das, das am vollständigsten zu sehen ist.
 
@@ -33,8 +33,8 @@ Für den Teig:
 Für die Füllung:
 3 Äpfel
 Zubereitung:
-1. Erster Schritt.
-2. Zweiter Schritt.
+1. Teig rühren: Erster Handgriff. Zweiter Handgriff.
+2. Backen: Dritter Handgriff.
 
 Lass Portionen oder Dauer weg, wenn sie nicht auf dem Foto stehen. Hat das Rezept keine Teile, lass deren Überschriften weg. Fehlt der Name, wähle einen kurzen passenden und markiere ihn.`;
 const PLACES = `\n\nSchreibe danach eine Zeile „Stellen:“ und darunter für jede Markierung, in derselben Reihenfolge, eine Zeile: zuerst wo sie auf dem Foto steht, als [ymin, xmin, ymax, xmax] mit Werten von 0 bis 1000, dahinter in Anführungszeichen Buchstabe für Buchstabe, was dort auf dem Foto steht, ohne jede Korrektur, und dann in höchstens zwölf Wörtern der Grund. Beispiel: [310, 80, 340, 210] „5 kg“: Das ist sehr viel für 2 Eier.`;
@@ -46,8 +46,10 @@ const VERSION = /v=(\d+)/.exec(document.querySelector('script[src*="app.js"]')?.
 // Das X sitzt auf jeder Seite links oben und bleibt beim Scrollen stehen
 const X = id => `<button class="close" id="${id}" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>`;
 let store, all = null, q = '', cat = '', draft = mem.get('entwurf'), shown = '', hand = null, busy = false, pos = 0, spot = null, raw = {}, lock;
-const ticks = {}, portions = {}, at = {};
+const ticks = {}, portions = {};
 const html = s => esc(s).replace(Rezept.SPOT, (m, c, t) => `<mark data-n="${c.charCodeAt(0) - 0xE100}">${t}</mark>`);
+// „Teig rühren: …“ bekommt eine fette Überschrift
+const heading = s => { const t = Rezept.split(s).title; return (t ? `<strong>${html(t)}</strong><br>${html(s.slice(s.indexOf(':') + 1).trim())}` : html(s)).replace(/\n/g, '<br>'); };
 const lines = s => String(s || '').split('\n').filter(x => clean(x).trim()), paras = s => String(s || '').split(/\n\s*\n/).filter(x => clean(x).trim());
 const count = n => n + (n == 1 ? ' Portion' : ' Portionen');
 
@@ -135,10 +137,10 @@ function view(id) {
   app.innerHTML = `<div class="wrap page"><div class="top">${X('b')}<button class="link" id="e">Bearbeiten</button></div><h1>${esc(clean(r.title))}</h1><p class="meta">${[r.cat, r.time].filter(Boolean).map(esc).join(', ')}</p>
   ${open ? `<button class="warn" id="chk">${open === 1 ? 'Eine Stelle ist' : open + ' Stellen sind'} noch unsicher. Jetzt prüfen</button>` : ''}
   ${lines(r.ingredients).length ? `<section class="sec"><div class="row"><h2>Zutaten</h2>${base ? `<div class="step"><button id="m" aria-label="Eine Portion weniger">−</button><b>${count(n)}</b><button id="p" aria-label="Eine Portion mehr">+</button></div>` : ''}</div>${ingList(r, tick, f)}</section>` : ''}
-  ${steps.length ? `<section class="sec"><h2>Zubereitung</h2><ol class="steps">${steps.map(s => `<li><span>${html(s).replace(/\n/g, '<br>')}</span></li>`).join('')}</ol></section>` : ''}
+  ${steps.length ? `<section class="sec"><h2>Zubereitung</h2><ol class="steps">${steps.map(s => `<li><span>${heading(s)}</span></li>`).join('')}</ol></section>` : ''}
   ${r.photos?.length ? `<details><summary>Originalfoto ansehen</summary><div class="pics">${r.photos.map((p, i) => `<img data-p="${esc(p)}" alt="Foto ${i + 1} vom Originalrezept">`).join('')}</div></details>` : ''}
   <div class="row end"><button class="link" id="c">Text kopieren</button><button class="link" id="d">Rezept löschen</button></div></div>
-  ${steps.length ? '<div class="bar"><div><button class="main" id="cook">Kochen starten</button></div></div>' : ''}`;
+  ${steps.length ? `<div class="bar"><div><button class="main" id="cook">${run?.id === id && (run.begun || run.done.length) ? 'Weiterkochen' : 'Kochen starten'}</button></div></div>` : ''}`;
   pics(); ticking(tick);
   $('#b').onclick = () => go('liste'); $('#e').onclick = () => begin(r); if (open) $('#chk').onclick = () => begin(r);
   if (steps.length) $('#cook').onclick = () => { go('k-' + id); };
@@ -151,23 +153,46 @@ function view(id) {
   };
 }
 
-// ---------- Kochmodus: ein Schritt pro Seite
+// ---------- Kochmodus: erst bereitlegen, dann Handgriff für Handgriff abhaken. Der Stand überlebt ein Neuladen
+let run = mem.get('kochen');
+const span = min => min < 60 || min % 60 ? min + (min === 1 ? ' Minute' : ' Minuten') : min / 60 + (min === 60 ? ' Stunde' : ' Stunden');
+const TICK = '<i class="tick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i>';
+const runKeep = () => { if (run) run.have = [...(ticks[run.id] || [])]; mem.set('kochen', run); };
 function cook(id) {
-  const r = find(id); if (!r) return gone();
-  const steps = paras(r.steps), f = factor(r), tick = ticks[id] ||= new Set(), i = at[id] = Math.min(at[id] || 0, steps.length - 1);
-  if (i < 0) return go('r-' + id);
-  const s = clean(steps[i]), ing = lines(clean(r.ingredients)), need = Rezept.plan(steps.map(clean), ing)[i].map(n => scale(ing[n].trim(), f)), min = Rezept.minutes(s), last = i === steps.length - 1;
-  app.innerHTML = `<div class="cook page"><div class="top">${X('b')}<span>Schritt ${i + 1} von ${steps.length}</span></div>
-  <div class="two"><aside><h2>${esc(clean(r.title))}</h2>${ingList(r, tick, f)}</aside><section><div class="dots" aria-hidden="true">${steps.map((_, k) => `<i class="${k <= i ? 'a' : ''}"></i>`).join('')}</div>
-  <p class="big" id="now" tabindex="-1">${html(steps[i]).replace(/\n/g, '<br>')}</p>${need.length ? `<p class="need">Dafür: ${need.map(esc).join(', ')}</p>` : ''}
-  <div id="clock"></div>${min ? `<button class="second wide" id="go">Wecker: ${min < 60 || min % 60 ? min + (min === 1 ? ' Minute' : ' Minuten') : min / 60 + (min === 60 ? ' Stunde' : ' Stunden')}</button>` : ''}</section></div></div>
-  <div class="bar"><div><button class="second" id="prev" ${i ? '' : 'hidden'}>Zurück</button><button class="main" id="next">${last ? 'Fertig' : 'Weiter'}</button></div></div>`;
-  ticking(tick); Clock.show();
-  const turn = k => { at[id] = k; cook(id); scrollTo(0, 0); $('#now').focus({ preventScroll: true }); };
-  $('#b').onclick = () => go('r-' + id); $('#prev').onclick = () => turn(i - 1);
-  $('#next').onclick = () => { if (!last) return turn(i + 1); at[id] = 0; tick.clear(); go('r-' + id); toast('Guten Appetit!'); };
-  if (min) $('#go').onclick = () => Clock.start(min, clean(r.title));
-  awake();
+  const r = find(id); if (!r) return gone(); if (!paras(r.steps).length) return go('r-' + id);
+  if (run?.id !== id) run = { id, begun: false, done: [], tools: [] };
+  ticks[id] ||= new Set(run.have || []); run.begun ? cooking(r) : ready(r); awake(); Clock.show();
+}
+function ready(r) {
+  const id = r.id, tick = ticks[id], f = factor(r), n = portions[id] || parseInt(r.servings) || 0, tools = Rezept.tools(r.steps), going = run.done.length;
+  app.innerHTML = `<div class="wrap page"><div class="top">${X('b')}<span>${n ? 'Für ' + count(n) : ''}</span></div><h1>Das brauchst du</h1><p class="meta">${esc(clean(r.title))}</p>
+  ${ingList(r, tick, f)}${tools.length ? `<ul class="ings" id="tools"><li class="h">Geräte</li>${tools.map(t => `<li><label><input type="checkbox" data-t="${esc(t)}" ${run.tools.includes(t) ? 'checked' : ''}><span>${esc(t)}</span></label></li>`).join('')}</ul>` : ''}</div>
+  <div class="bar"><div><button class="main" id="start">${going ? 'Weiterkochen' : 'Los geht’s'}</button></div></div>`;
+  for (const x of $$('.ings input')) x.onchange = () => { if (x.dataset.t) run.tools = x.checked ? [...run.tools, x.dataset.t] : run.tools.filter(t => t !== x.dataset.t); else tick[x.checked ? 'add' : 'delete'](+x.dataset.i); runKeep(); };
+  $('#b').onclick = () => go('r-' + id); $('#start').onclick = () => { run.begun = true; runKeep(); cooking(r); scrollTo(0, 0); focusNow(); };
+}
+const focusNow = () => { const n = $('.task.now'); if (!n) return; n.focus({ preventScroll: true }); const b = n.getBoundingClientRect(); if (b.top < 130 || b.bottom > innerHeight - 130) scrollBy({ top: b.top - 190, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); };
+function cooking(r) {
+  const id = r.id, f = factor(r), ing = lines(clean(r.ingredients)), parts = Rezept.tasks(paras(r.steps), ing); let n = 0;
+  for (const p of parts) p.tasks = p.tasks.map(t => ({ ...t, n: n++ }));
+  const done = new Set(run.done.filter(k => k < n)), list = parts.flatMap(p => p.tasks), now = list.find(t => !done.has(t.n)), cards = parts.length > 1 && n > 6, name = (p, i) => html(p.title) || 'Schritt ' + (i + 1);
+  // Wenige Handgriffe stehen als schlichte Liste da, bei mehr bekommt jeder Schritt eine Karte
+  const task = t => {
+    let text = t.text; const below = []; for (const k of t.use) { const l = scale(ing[k].trim(), f), w = Rezept.weave(text, l); if (w) text = w; else below.push(l); }
+    const min = Rezept.minutes(clean(t.text)), on = done.has(t.n), cur = t === now;
+    return `<button class="task${on ? ' on' : ''}${cur ? ' now' : ''}" data-n="${t.n}" role="checkbox" aria-checked="${on}">${TICK}<span>${html(text).replace(/\uE002/g, '<b class="amt">').replace(/\uE003/g, '</b>')}${below.length ? `<span class="chips">${below.map(l => `<b class="amt">${esc(l)}</b>`).join('')}</span>` : ''}</span></button>${cur && min ? `<button class="second wide" id="go">Wecker: ${span(min)}</button>` : ''}`;
+  };
+  app.innerHTML = `<div class="wrap page cook"><div class="top">${X('b')}<span>${done.size} von ${n} erledigt</span><button class="link" id="list2">Zutaten</button></div><div class="meter" aria-hidden="true"><i style="width:${n ? done.size / n * 100 : 0}%"></i></div>
+  ${parts.map((p, i) => { const all = p.tasks.every(t => done.has(t.n)), cur = p.tasks.includes(now);
+    if (!cards) return `${p.title || parts.length > 1 ? `<h2>${name(p, i)}</h2>` : ''}${p.tasks.map(task).join('')}`;
+    return all && run.peek !== i ? `<button class="card shut" data-peek="${i}">${TICK}<h2>${name(p, i)}</h2></button>` : `<section class="card${cur ? ' open' : ''}"><h2>${name(p, i)}</h2>${p.tasks.map(task).join('')}</section>`; }).join('')}</div>
+  <div class="bar"><div><button class="main" id="next">${now ? 'Erledigt' : 'Fertig'}</button></div></div>`;
+  const again = () => { run.done = [...done]; runKeep(); const y = scrollY; cooking(r); scrollTo(0, y); focusNow(); };
+  for (const b of $$('.task')) b.onclick = () => { const k = +b.dataset.n; done.has(k) ? done.delete(k) : done.add(k); again(); };
+  for (const b of $$('[data-peek]')) b.onclick = () => { run.peek = +b.dataset.peek; const y = scrollY; cooking(r); scrollTo(0, y); };
+  $('#next').onclick = () => { if (now) { done.add(now.n); delete run.peek; return again(); } run = null; mem.set('kochen', null); ticks[id] = new Set(); go('r-' + id); toast('Guten Appetit!'); };
+  $('#b').onclick = () => go('r-' + id); $('#list2').onclick = () => { run.begun = false; runKeep(); ready(r); scrollTo(0, 0); };
+  if ($('#go')) $('#go').onclick = () => Clock.start(Rezept.minutes(clean(now.text)), clean(r.title)); Clock.show();
 }
 async function awake() { try { const l = await navigator.wakeLock?.request('screen'); if (!l) return; if (!shown.startsWith('k-')) return l.release(); lock?.release(); lock = l; } catch {} }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (shown.startsWith('k-')) awake(); Clock.tick(); } });
@@ -213,7 +238,7 @@ function leave() {
 const block = (k, label, hint, split) => {
   const list = split(draft[k]); if (!list.length) raw[k] = true;
   return `<section class="sec"><div class="row"><h2>${label}</h2>${list.length ? `<button class="link" data-raw="${k}">${raw[k] ? 'Fertig' : 'Als Text bearbeiten'}</button>` : ''}</div>${raw[k] ? `<textarea id="t-${k}" data-k="${k}" rows="${k === 'steps' ? 8 : 6}" aria-label="${label}" placeholder="${hint}">${esc(clean(draft[k]))}</textarea>`
-    : `<div class="lines ${k}">${list.map((s, i) => `<button data-line="${k}" data-i="${i}"${k === 'ingredients' && /:$/.test(clean(s).trim()) ? ' class="h"' : ''}>${k === 'steps' ? `<b>${i + 1}</b>` : ''}<span>${html(s).replace(/\n/g, '<br>')}</span></button>`).join('')}</div>`}</section>`;
+    : `<div class="lines ${k}">${list.map((s, i) => `<button data-line="${k}" data-i="${i}"${k === 'ingredients' && /:$/.test(clean(s).trim()) ? ' class="h"' : ''}>${k === 'steps' ? `<b>${i + 1}</b>` : ''}<span>${k === 'steps' ? heading(s) : html(s)}</span></button>`).join('')}</div>`}</section>`;
 };
 function edit(keepScroll) {
   if (!draft) return go('liste');
@@ -285,7 +310,7 @@ async function save(e) {
   try {
     await store.put(r); drop(was.filter(p => !r.photos.includes(p)));
     all = find(r.id) ? all.map(x => x.id === r.id ? r : x) : [...all, r];
-    draft = hand = spot = null; raw = {}; keep(); delete ticks[r.id]; delete portions[r.id]; delete at[r.id];
+    draft = hand = spot = null; raw = {}; keep(); delete ticks[r.id]; delete portions[r.id]; if (run?.id === r.id) { run = null; mem.set('kochen', null); }
     go('r-' + r.id); toast('Rezept gespeichert.');
   } catch (err) { e.target.textContent = 'Speichern'; fail('Speichern hat nicht geklappt. Deine Eingaben sind noch da.', err); }
   busy = false;
