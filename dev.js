@@ -21,14 +21,14 @@ const Dev = (() => {
     if (ai) { t = performance.now(); try { const a = await ai(K.TASK + K.PLACES, { images: jpg }), q = Rezept.answer(a.text, 1); r.ai = pack(item, t, q.p, q.boxes, { model: a.model || K.aiName, raw: a.text, missed: a.missed }); if (a.lite) { const l = Rezept.answer(a.lite.text, 1); r.lite = pack(item, t, l.p, l.boxes, { model: a.lite.model, raw: a.lite.text, sec: null }); } } catch (e) { r.ai = { error: K.why(e) }; } }
     return r;
   }
-  const NAME = { 'gemini-3.5-flash-lite': 'Flash-Lite', 'gemini-3.8-flash': '3.8 Flash' }, nm = x => NAME[x?.model] || K.aiName;
+  const NAME = { 'gemini-3.5-flash-lite': 'Flash-Lite', 'gemini-3.8-flash': '3.8 Flash', 'gemini-3.6-flash': '3.6 Flash' }, nm = x => NAME[x?.model] || K.aiName;
   const pct = v => v == null ? '' : `${v} % der Wörter richtig`;
   const way = r => r.sure >= K.sureFrom() ? 'Browser' : r.ai ? K.aiName + (r.ai.error ? '' : ' ' + nm(r.ai)) : 'niemandem, es fehlt ein Schlüssel';
   const part = (name, x, it) => !x ? '' : `<section class="sec"><h2>${K.esc(name)}</h2>${x.error ? `<p>${K.esc(x.error)}</p>` : `<p>${[x.hit != null && pct(x.hit), x.sec != null && x.sec + ' Sekunden', x.spots.length + (x.spots.length === 1 ? ' unsichere Stelle' : ' unsichere Stellen')].filter(Boolean).map(K.esc).join(', ')}</p>${x.missed ? '<p>Das Rezept war schwierig, aber die bessere KI hat nicht geantwortet. Darum gilt das Ergebnis von Flash-Lite.</p>' : ''}<div class="shotbox" data-i="${K.esc(it)}"><img alt="Testbild mit markierten Stellen">${x.spots.filter(s => s.b).map(s => `<i style="top:${s.b[0] * 100}%;left:${s.b[1] * 100}%;height:${(s.b[2] - s.b[0]) * 100}%;width:${(s.b[3] - s.b[1]) * 100}%"></i>`).join('')}</div><pre>${K.html(x.text)}</pre>${x.raw ? `<details><summary>Rohe Antwort</summary><pre>${K.esc(x.raw)}</pre></details>` : ''}`}</section>`;
   const blobOf = async it => it.id === 'eigenes' ? own : (await fetch('test/' + it.file)).blob();
   async function cutUrl(it, box) { const c = Scan.crop(await Scan.load(await blobOf(it)), box); return URL.createObjectURL(await Scan.jpeg(c, 1000)); }
   const all = () => own ? [{ id: 'eigenes', title: 'Eigenes Foto' }, ...set] : set;
-  const line = r => !r ? 'Noch nicht getestet' : `Browser: ${r.browser.error ? 'Fehler' : r.browser.hit != null ? r.browser.hit + ' %' : 'gelesen'}${[r.lite, r.ai, r.cmp].filter(Boolean).map(x => `, ${nm(x)}: ${x.error ? 'Fehler' + (/\(Google meldet: (.*)\)/.exec(x.error)?.[1].replace(/^/, ' ') || '') : x.hit != null ? x.hit + ' %' : 'gelesen'}${x.error || !x.spots.length ? '' : ` (${x.spots.length} unsicher)`}${x.missed ? ', 3.8 Flash: Fehler ' + x.missed : ''}`).join('')}`;
+  const line = r => !r ? 'Noch nicht getestet' : `Browser: ${r.browser.error ? 'Fehler' : r.browser.hit != null ? r.browser.hit + ' %' : 'gelesen'}${[r.lite, r.ai, r.cmp].filter(Boolean).map(x => `, ${nm(x)}: ${x.error ? 'Fehler' + (/\(Google meldet: (.*)\)/.exec(x.error)?.[1].replace(/^/, ' ') || '') : x.hit != null ? x.hit + ' %' : 'gelesen'}${x.error || !x.spots.length ? '' : ` (${x.spots.length} unsicher)`}${x.missed ? ', bessere KI: Fehler ' + x.missed : ''}`).join('')}`;
   async function list(app) {
     if (!set) { try { set = await (await fetch('test/liste.json?v=2')).json(); } catch { set = []; }
       // Gespeicherte Ergebnisse neu bewerten, falls sich die Zählweise geändert hat
@@ -57,15 +57,14 @@ const Dev = (() => {
     if (!res[it.id] || again) { busy = true; app.innerHTML = '<div class="wrap wait"><h2 role="status">Das Bild wird getestet …</h2><progress></progress></div>'; try { res[it.id] = await run(it, await blobOf(it)); keep(); } catch (e) { console.error(e); busy = false; K.toast('Dieses Bild lässt sich nicht testen.'); return list(app); } busy = false; if (location.hash !== '#test') return; }
     const r = res[it.id];
     app.innerHTML = `<div class="wrap page"><div class="top"><button class="link" id="b">Alle Tests</button></div><h1>${K.esc(it.title)}</h1><p>Sicherheit der Browser-Erkennung: ${r.sure ?? 0} von 100. Beim Aufnehmen käme das Ergebnis von: <b>${K.esc(way(r))}</b>.</p>
-    ${r.ai && NAME[r.ai.model] === 'Flash-Lite' && !r.cmp && K.reader() ? '<button class="second" id="cmp">Mit 3.8 Flash vergleichen</button>' : ''}${part('Vergleich mit ' + nm(r.cmp), r.cmp, it.id)}
+    ${r.ai && NAME[r.ai.model] === 'Flash-Lite' && !r.cmp && K.reader() ? '<button class="second" id="cmp">Mit besserer KI vergleichen</button>' : ''}${part('Vergleich mit ' + nm(r.cmp), r.cmp, it.id)}
     ${part(r.ai?.error ? K.aiName : 'Ergebnis von ' + nm(r.ai), r.ai, it.id)}${part('Erster Versuch von ' + nm(r.lite), r.lite, it.id)}${part('Texterkennung im Browser', r.browser, it.id)}${it.truth ? `<section class="sec"><h2>So steht es auf dem Blatt</h2><pre>${K.esc(it.truth)}</pre></section>` : ''}
     ${it.credit ? `<p class="meta">Bild: ${K.esc(it.credit)}${/^https:\/\//.test(it.source) ? ` <a class="link" href="${K.esc(it.source)}" target="_blank" rel="noopener">Quelle</a>` : ''}</p>` : ''}</div><div class="bar"><div><button class="main" id="again">Noch mal testen</button></div></div>`;
     scrollTo(0, 0); app.querySelector('#b').onclick = () => list(app); app.querySelector('#again').onclick = () => one(app, it, true);
     const c = app.querySelector('#cmp'); if (c) c.onclick = async () => {
-      if (busy) return; busy = true; c.disabled = true; c.textContent = '3.8 Flash liest …'; const t = performance.now();
+      if (busy) return; busy = true; c.disabled = true; c.textContent = 'Die bessere KI liest …'; const t = performance.now();
       try {
-        const jpg = await Scan.jpeg(Scan.crop(await Scan.load(await blobOf(it)), r.box)), a = await K.reader()(K.TASK + K.PLACES, { images: jpg, best: true });
-        if (NAME[a.model] !== '3.8 Flash') throw Object.assign(new Error('3.8 Flash'), { code: 'busy' });
+        const jpg = await Scan.jpeg(Scan.crop(await Scan.load(await blobOf(it)), r.box)), a = await K.reader()(K.TASK + K.PLACES, { images: jpg, best: true, strict: true });
         const q = Rezept.answer(a.text, 1); r.cmp = pack(it, t, q.p, q.boxes, { model: a.model, raw: a.text }); keep();
       } catch (e) { console.error(e); K.toast(K.why(e)); }
       busy = false; if (location.hash === '#test' && c.isConnected) one(app, it);

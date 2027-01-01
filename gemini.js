@@ -1,7 +1,7 @@
 // Freiwillig: Handschrift mit dem eigenen Gemini-Schlüssel lesen. Der Schlüssel bleibt in diesem Browser
 // und steht weder im Code noch in der Sicherung. Auf der Claude-Seite sind fremde Aufrufe gesperrt, dort entfällt das.
 const Gemini = (() => {
-  const API = 'https://generativelanguage.googleapis.com/v1beta/models', LITE = 'gemini-3.5-flash-lite', BEST = 'gemini-3.8-flash', K = 'gemini-schluessel';
+  const API = 'https://generativelanguage.googleapis.com/v1beta/models', LITE = 'gemini-3.5-flash-lite', BEST = [['3.8 Flash', 'gemini-3.8-flash'], ['3.6 Flash', 'gemini-3.6-flash']], K = 'gemini-schluessel';
   const key = () => { try { return localStorage.getItem(K) || ''; } catch { return ''; } };
   const bad = (code, message, detail) => Object.assign(new Error(message || code), { code, detail });
   const sort = (status, body) => {
@@ -42,16 +42,22 @@ const Gemini = (() => {
   }
   // Die schnelle KI hat viel Gratis-Kontingent, die bessere nur rund 20 Anfragen am Tag. Darum liest die bessere nur schwierige Rezepte
   // oder wenn jemand ausdrücklich neu lesen lässt (best). Antwortet sie nicht, gilt das Ergebnis der schnellen.
-  async function read(task, { images, best, onHard }) {
+  async function read(task, { images, best, strict, onHard }) {
     const parts = [{ inline_data: { mime_type: 'image/jpeg', data: await b64(images) } }, { text: task }], stop = e => ['key', 'net', 'place'].includes(e.code);
-    if (best) try { return await ask(BEST, parts); } catch (e) { if (stop(e)) throw e; return ask(LITE, parts); }
+    // 3.8 Flash ist in der Gratisstufe öfter überlastet, dann hilft das Modell davor
+    const better = async () => {
+      const miss = []; let last;
+      for (const [name, m] of BEST) try { return await ask(m, parts); } catch (e) { if (stop(e)) throw e; last = e; miss.push(`${name} ${e.detail || e.code}`); }
+      throw bad(last.code, last.message, miss.join('; '));
+    };
+    if (best) try { return await better(); } catch (e) { if (strict || stop(e)) throw e; return ask(LITE, parts); }
     let lite; try { lite = await ask(LITE, parts); } catch (e) { if (stop(e)) throw e; }
     if (lite && !hard(lite.text)) return lite;
     onHard?.();
-    try { const r = await ask(BEST, parts); return lite && none(r.text) && !none(lite.text) ? lite : { ...r, lite }; }
+    try { const r = await better(); return lite && none(r.text) && !none(lite.text) ? lite : { ...r, lite }; }
     catch (e) { if (lite) return { ...lite, missed: e.detail || e.code }; throw e; }
   }
   // Kleine Probe für beide Modelle, damit man sieht, woran es liegt
-  const check = () => Promise.all([['Flash-Lite', LITE], ['3.8 Flash', BEST]].map(async ([name, m]) => { try { await ask(m, [{ text: 'Antworte nur mit: ok' }]); return { name }; } catch (e) { return { name, error: e }; } }));
+  const check = () => Promise.all([['Flash-Lite', LITE], ...BEST].map(async ([name, m]) => { try { await ask(m, [{ text: 'Antworte nur mit: ok' }]); return { name }; } catch (e) { return { name, error: e }; } }));
   return { check, usable: !window.claude?.use, key, save, read };
 })();
