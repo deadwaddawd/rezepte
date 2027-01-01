@@ -8,7 +8,7 @@ const TASK = `Du überträgst ein Rezept vom Foto in ein sauberes Kochbuch. Lies
 
 So gehst du vor:
 - Logik: Prüfe, ob jedes Wort und jeder Satz im Rezept Sinn ergibt, und vergleiche Zutaten und Zubereitung miteinander. Ist ein Wort verschrieben oder ergibt es keinen Sinn, schreibe das Wort, das dort gemeint ist. Beispiel: aus „Zubaten“ wird „Zutaten“, aus „die Butte“ wird „die Butter“.
-- Sprache: Korrigiere Rechtschreibung, Zeichensetzung und holprige oder abgebrochene Sätze. Der Sinn bleibt gleich. Markennamen bleiben stehen. Übersetze nichts.
+- Sprache: Korrigiere Rechtschreibung, Zeichensetzung und holprige oder abgebrochene Sätze. Der Sinn bleibt gleich. Markennamen und Erklärungen in runden Klammern bleiben stehen, zum Beispiel „Sustin (Maisena)“. Übersetze nichts.
 - Abkürzungen: Schreibe sie aus. Beispiele: „Päck.“ wird „Päckchen“, „Backp.“ wird „Backpulver“, „Puddingp.“ wird „Puddingpulver“, „Messersp.“ wird „Messerspitze“, „EL“ wird „Esslöffel“, „TL“ wird „Teelöffel“, „ltr“ wird „Liter“, „Min.“ wird „Minuten“, „u.“ wird „und“. Nur g, kg und ml bleiben kurz, aus „gr.“ wird „g“.
 - Zutaten: Eine Zutat pro Zeile, immer mit ihrer Menge davor. Stehen mehrere Zutaten in einer Zeile, trenne sie. Ist eine Zutat auf zwei Zeilen verteilt, füge sie zusammen. Gibt es mehrere Teile wie Teig, Creme und Verzierung, setze über jeden Teil eine eigene Zeile mit Doppelpunkt, zum Beispiel „Für den Teig:“. Fehlt eine Zutatenliste, stelle sie aus dem Text zusammen.
 - Zubereitung: Jeder Arbeitsschritt bekommt eine eigene Nummer und ein bis drei ganze Sätze. Keine Überschriften zwischen den Schritten.
@@ -156,7 +156,7 @@ function cook(id) {
   const r = find(id); if (!r) return gone();
   const steps = paras(r.steps), f = factor(r), tick = ticks[id] ||= new Set(), i = at[id] = Math.min(at[id] || 0, steps.length - 1);
   if (i < 0) return go('r-' + id);
-  const s = clean(steps[i]), need = Rezept.needs(s, lines(clean(r.ingredients))).map(l => scale(l.trim(), f)), min = Rezept.minutes(s), last = i === steps.length - 1;
+  const s = clean(steps[i]), ing = lines(clean(r.ingredients)), need = Rezept.plan(steps.map(clean), ing)[i].map(n => scale(ing[n].trim(), f)), min = Rezept.minutes(s), last = i === steps.length - 1;
   app.innerHTML = `<div class="cook page"><div class="top">${X('b')}<span>Schritt ${i + 1} von ${steps.length}</span></div>
   <div class="two"><aside><h2>${esc(clean(r.title))}</h2>${ingList(r, tick, f)}</aside><section><div class="dots" aria-hidden="true">${steps.map((_, k) => `<i class="${k <= i ? 'a' : ''}"></i>`).join('')}</div>
   <p class="big" id="now" tabindex="-1">${html(steps[i]).replace(/\n/g, '<br>')}</p>${need.length ? `<p class="need">Dafür: ${need.map(esc).join(', ')}</p>` : ''}

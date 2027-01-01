@@ -174,17 +174,28 @@
   }
   const plain = s => s.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const stem = w => w.length > 5 ? w.replace(/(ern|en|er|es|e|n|s)$/, '') : w.length > 4 ? w.replace(/[ens]$/, '') : w;
-  function needs(step, lines) {
-    const words = plain(step).split(/[^a-z0-9]+/).filter(Boolean);
-    return lines.filter(l => !/:$/.test(l)).filter(l => (l.replace(/\([^)]*\)/g, '').match(/[A-ZÄÖÜ][a-zäöüß]+/g) || []).some(w => {
-      if (/^(Prise|Pck|Pkt|Päckchen|Packung|Becher|Tassen?|Dosen?|Gläser|Glas|Bund|Zehen?|Scheiben?|Stück|Stangen?|Blatt|Liter|Msp|Würfel|Zweige?|Handvoll|Esslöffel|Teelöffel|Messerspitzen?|Tropfen|Prisen|Gramm|Spritzer|Schuss|Etwas|Einige|Für|Zum|Zur)$/.test(w)) return false;
-      const k = stem(plain(w)); return words.some(x => k.length < 4 ? x === k || (k === 'ei' && /^eier/.test(x)) : x.startsWith(k));
-    }));
+  const UNITS = /^(Prise|Pck|Pkt|Päckchen|Packung|Becher|Tassen?|Dosen?|Gläser|Glas|Bund|Zehen?|Scheiben?|Stück|Stangen?|Blatt|Liter|Msp|Würfel|Zweige?|Handvoll|Esslöffel|Teelöffel|Messerspitzen?|Tropfen|Prisen|Gramm|Spritzer|Schuss|Etwas|Einige|Für|Zum|Zur)$/;
+  // Welche Zutaten ein Schritt braucht, als Zeilennummern. Kommt Butter in Teig und Creme vor, zählt nur der Teil, um den es im Schritt geht
+  function plan(steps, lines) {
+    let g = 0, last = 0; const part = lines.map((l, i) => { if (/:$/.test(l.trim()) && i) g++; return g; });
+    const names = []; lines.forEach((l, i) => { if (/:$/.test(l.trim())) names[part[i]] = (l.match(/[A-ZÄÖÜ][a-zäöüß]+/g) || []).filter(w => !/^(Für|Zum|Zur|Zutaten|Die|Der|Den|Das)$/.test(w)).map(w => stem(plain(w))); });
+    const keys = lines.map(l => /:$/.test(l.trim()) ? [] : (l.replace(/\([^)]*\)/g, '').match(/[A-ZÄÖÜ][a-zäöüß]+/g) || []).filter(w => !UNITS.test(w)).map(w => stem(plain(w))));
+    return steps.map(step => {
+      const words = plain(step).split(/[^a-z0-9]+/).filter(Boolean), has = k => words.some(x => k.length < 4 ? x === k || (k === 'ei' && /^eier/.test(x)) : x.startsWith(k) || (x.length > 3 && k.endsWith(stem(x)) && stem(x).length > 3));
+      const hit = keys.map(k => k.filter(has)), sum = Array(g + 1).fill(0);
+      hit.forEach((h, i) => { if (h.length) sum[part[i]]++; });
+      sum.forEach((n, k) => { if (n && names[k]?.some(has)) sum[k] += 2; });
+      // Bei Gleichstand weiter mit dem Teil des letzten Schritts, sonst mit dem nächsten
+      const max = Math.max(...sum); if (max) last = sum[last] === max ? last : sum.findIndex((n, k) => n === max && k > last) >= 0 ? sum.findIndex((n, k) => n === max && k > last) : sum.indexOf(max);
+      const own = new Set(hit.flatMap((h, i) => part[i] === last ? h : []));
+      return hit.flatMap((h, i) => h.length && (part[i] === last || !h.some(k => own.has(k))) ? [i] : []);
+    });
   }
+  const needs = (step, lines) => plan([step], lines)[0].map(i => lines[i]);
   function guess(title) {
     const t = plain(title);
     for (const [c, r] of [['Backen', /kuchen|torte|platzchen|kekse|muffin|brot|brotchen|geback|waffel|streusel|stollen|zopf/], ['Suppe & Salat', /suppe|salat|eintopf|bruhe/], ['Nachtisch', /pudding|creme|eis$|mousse|tiramisu|kompott|dessert/], ['Frühstück', /musli|porridge|marmelade|fruhstuck/], ['Getränk', /saft|smoothie|punsch|likor|limonade|tee$/], ['Hauptgericht', /auflauf|braten|gulasch|nudel|spaghetti|lasagne|pizza|schnitzel|curry|pfanne|risotto|linsen|fisch|rouladen|spatzle|pfannkuchen/]]) if (r.test(t)) return c;
     return '';
   }
-  root.Rezept = { parse, scale, clean, spots, settle, place, answer, minutes, needs, guess, SPOT };
+  root.Rezept = { parse, scale, clean, spots, settle, place, answer, minutes, needs, plan, guess, SPOT };
 })(typeof self !== 'undefined' ? self : globalThis);
