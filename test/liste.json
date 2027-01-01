@@ -5,7 +5,8 @@
   "title": "Haselnusstorte, deutsche Handschrift",
   "credit": "Ersetzbar, Wikimedia Commons, CC BY-SA 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:Backrezept_(20).jpg",
-  "truth": "Haselnusstorte\nTeig\n125 gr. Butter\n150 gr. Zucker\n200 gr. Mehl\n125 gr. gemahlene Haselnusskern\n2 Eier\n1 P. Vanillzucker\n1/2 P. Backpulver\netwa 1/8 Ltr. Milch\n1 Teelöffel Zitronensaft\n1 Messerspitze Bittermandelöl\n170 gr. = 30 Minuten"
+  "truth": "Haselnusstorte\nTeig\n125 gr. Butter\n150 gr. Zucker\n200 gr. Mehl\n125 gr. gemahlene Haselnusskern\n2 Eier\n1 P. Vanillzucker\n1/2 P. Backpulver\netwa 1/8 Ltr. Milch\n1 Teelöffel Zitronensaft\n1 Messerspitze Bittermandelöl\n170 gr. = 30 Minuten",
+  "soll": "Haselnusstorte\nFür den Teig:\n125 g Butter\n150 g Zucker\n200 g Mehl\n125 g gemahlene Haselnusskerne\n2 Eier\n1 Päckchen Vanillezucker\n1/2 Päckchen Backpulver\netwa 1/8 Liter Milch\n1 Teelöffel Zitronensaft\n1 Messerspitze Bittermandelöl\nBei 170 Grad 30 Minuten backen."
  },
  {
   "id": "kakao",
@@ -13,7 +14,8 @@
   "title": "Kakaoteig mit Guss, deutsche Handschrift",
   "credit": "Ersetzbar, Wikimedia Commons, CC BY-SA 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:Backrezept_(10).jpg",
-  "truth": "2 Eßl. Kakao\n150 g Butter\n150 g Zucker (Puder)\n1 ganzes Ei\n2 Eigelb\n150 g Mehl\n5 Eßl. Milch\n1/2 P Backpulver\nTeig ca 20 Min backen lassen dann den Guß darauf geben und 10 Min backen lassen"
+  "truth": "2 Eßl. Kakao\n150 g Butter\n150 g Zucker (Puder)\n1 ganzes Ei\n2 Eigelb\n150 g Mehl\n5 Eßl. Milch\n1/2 P Backpulver\nTeig ca 20 Min backen lassen dann den Guß darauf geben und 10 Min backen lassen",
+  "soll": "2 Esslöffel Kakao\n150 g Butter\n150 g Puderzucker\n1 ganzes Ei\n2 Eigelb\n150 g Mehl\n5 Esslöffel Milch\n1/2 Päckchen Backpulver\nDen Teig etwa 20 Minuten backen lassen, dann den Guss darauf geben und 10 Minuten backen lassen."
  },
  {
   "id": "kartoffelsalat",
@@ -21,7 +23,8 @@
   "title": "Kartoffelsalat, alte deutsche Schrift",
   "credit": "Kochbuch von Bertha Mejer, 1899. Foto: Thirunavukkarasye-Raveendran, Wikimedia Commons, CC BY 4.0, Ausschnitt",
   "source": "https://commons.wikimedia.org/wiki/File:Kochbuch_von_Bertha_Buch_Zwei_Kapitel_07_Salate_01.jpg",
-  "truth": "Kartoffelsalat\nZubereitung: Die Kartoffeln werden mit der Schale gekocht, dann noch heiß gepellt, in Scheiben geschnitten. Dann stellt man sich eine Remoulade her: 1 Eigelb wird zunächst tropfenweise solange mit Oel gerührt bis es anfängt dickig zu werden, dann gibt man nach und nach noch etwas Oel und Eigelb hinzu. Für 3 Eigelb rechnet man ungefähr 1/4 Ltr. Oel, inzwischen hat man Milch zum Kochen gebracht und 50 gr. Mehl dazugegeben. Sobald die Masse erkaltet ist, gibt man sie zu der 1. Masse (Majonaise), dann schmeckt man die Remoulade nach Salz, Pfeffer, Essig ab und gibt sie über die Kartoffel. Der Salat wird in Glasschalen gefüllt und mit hartgekochten Eiern, Petersilie oder Rote-Beete, Gurken, Tomaten, Sardellen, Sardinen, Lachs, Granat garniert."
+  "truth": "Kartoffelsalat\nZubereitung: Die Kartoffeln werden mit der Schale gekocht, dann noch heiß gepellt, in Scheiben geschnitten. Dann stellt man sich eine Remoulade her: 1 Eigelb wird zunächst tropfenweise solange mit Oel gerührt bis es anfängt dickig zu werden, dann gibt man nach und nach noch etwas Oel und Eigelb hinzu. Für 3 Eigelb rechnet man ungefähr 1/4 Ltr. Oel, inzwischen hat man Milch zum Kochen gebracht und 50 gr. Mehl dazugegeben. Sobald die Masse erkaltet ist, gibt man sie zu der 1. Masse (Majonaise), dann schmeckt man die Remoulade nach Salz, Pfeffer, Essig ab und gibt sie über die Kartoffel. Der Salat wird in Glasschalen gefüllt und mit hartgekochten Eiern, Petersilie oder Rote-Beete, Gurken, Tomaten, Sardellen, Sardinen, Lachs, Granat garniert.",
+  "soll": "Kartoffelsalat\nDie Kartoffeln werden mit der Schale gekocht, dann noch heiß gepellt und in Scheiben geschnitten. Dann stellt man sich eine Remoulade her: 1 Eigelb wird zunächst tropfenweise so lange mit Öl gerührt, bis es anfängt dicklich zu werden, dann gibt man nach und nach noch etwas Öl und Eigelb hinzu. Für 3 Eigelb rechnet man ungefähr 1/4 Liter Öl. Inzwischen hat man Milch zum Kochen gebracht und 50 g Mehl dazugegeben. Sobald die Masse erkaltet ist, gibt man sie zu der 1. Masse (Mayonnaise), dann schmeckt man die Remoulade mit Salz, Pfeffer und Essig ab und gibt sie über die Kartoffeln. Der Salat wird in Glasschalen gefüllt und mit hartgekochten Eiern, Petersilie oder Rote Bete, Gurken, Tomaten, Sardellen, Sardinen, Lachs, Granat garniert."
  },
  {
   "id": "orange",
@@ -29,7 +32,8 @@
   "title": "Orange Cake, Schreibschrift",
   "credit": "SJW, Wikimedia Commons, CC BY-SA 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:Orange_cake_-_Handwritten_2024-05-21_103943_page_1.jpg",
-  "truth": "Orange Cake.\n1 cup white Sugar\n1/2 \" Crisco (some butter)?\n2 Eggs.\n1/2 cup sour cream\nJuice of one small Calif. Orange {Wash well}\ngrind orange + 1 cup raisins\n2 cups pastry flour (after sifting)\n1 level teasp. Soda\nSalt. - Vanilla\nBake in Angel food cake tin grease well and lightly flour tin {400° for 40 min}"
+  "truth": "Orange Cake.\n1 cup white Sugar\n1/2 \" Crisco (some butter)?\n2 Eggs.\n1/2 cup sour cream\nJuice of one small Calif. Orange {Wash well}\ngrind orange + 1 cup raisins\n2 cups pastry flour (after sifting)\n1 level teasp. Soda\nSalt. - Vanilla\nBake in Angel food cake tin grease well and lightly flour tin {400° for 40 min}",
+  "soll": "Orange Cake\n1 cup white sugar\n1/2 cup Crisco (some butter)\n2 eggs\n1/2 cup sour cream\nJuice of one small California orange (wash well)\n1 cup raisins\n2 cups pastry flour (after sifting)\n1 level teaspoon soda\nSalt\nVanilla\nGrind orange and raisins. Bake in angel food cake tin. Grease well and lightly flour tin. 400° for 40 minutes."
  },
  {
   "id": "apple",
@@ -37,7 +41,8 @@
   "title": "Apple Cake, Schreibschrift",
   "credit": "SJW, Wikimedia Commons, CC BY-SA 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:Apple_cake_recipe_card_-_Michigan_circa_1950.jpg",
-  "truth": "Apple Cake (M Wittmann)\n1 1/2 c flour\n1 T baking powder } sift together\n1/4 # butter\n2/3 c sugar\n1/2 lemon rind\n3 eggs seperated } cream\nAdd flour + milk alternately (1/4 c milk) Fold in beaten egg whites.\nPlaces apple slices on top.\nBake 45 mins in 350° oven.\nGlaze - sugar - 1 t vanilla - water."
+  "truth": "Apple Cake (M Wittmann)\n1 1/2 c flour\n1 T baking powder } sift together\n1/4 # butter\n2/3 c sugar\n1/2 lemon rind\n3 eggs seperated } cream\nAdd flour + milk alternately (1/4 c milk) Fold in beaten egg whites.\nPlaces apple slices on top.\nBake 45 mins in 350° oven.\nGlaze - sugar - 1 t vanilla - water.",
+  "soll": "Apple Cake (M Wittmann)\n1 1/2 cups flour\n1 tablespoon baking powder\n1/4 pound butter\n2/3 cup sugar\n1/2 lemon rind\n3 eggs, separated\nSift together flour and baking powder. Cream butter, sugar, lemon rind and eggs. Add flour and milk alternately (1/4 cup milk). Fold in beaten egg whites. Place apple slices on top. Bake 45 minutes in 350° oven.\nGlaze: sugar, 1 teaspoon vanilla, water."
  },
  {
   "id": "ginger",
@@ -45,6 +50,7 @@
   "title": "Spicy Gingerbread, Schreibmaschine",
   "credit": "SJGW, Wikimedia Commons, CC BY-SA 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:Spicy_Gingerbread_(Shirley_G.)_Handwritten_2024-05-21_103943_page_1.jpg",
-  "truth": "SPICY GINGERBREAD (Shirley G)\n2 eggs\n3/4 c brown sugar\n3/4 c molasses\n3/4 c melted shortening\n2 1/2 c flour\n1/2 t cloves\n1/2 t baking powder\n2 t soda\n2 t ginger\n1 1/2 t cinnamon\n1/2 t nutmeg\n1 c boiling water\nAdd beaten eggs to sugar, molasses and shortening. Add dry ingredients. Add hot water. Bake in moderate oven."
+  "truth": "SPICY GINGERBREAD (Shirley G)\n2 eggs\n3/4 c brown sugar\n3/4 c molasses\n3/4 c melted shortening\n2 1/2 c flour\n1/2 t cloves\n1/2 t baking powder\n2 t soda\n2 t ginger\n1 1/2 t cinnamon\n1/2 t nutmeg\n1 c boiling water\nAdd beaten eggs to sugar, molasses and shortening. Add dry ingredients. Add hot water. Bake in moderate oven.",
+  "soll": "Spicy Gingerbread (Shirley G)\n2 eggs\n3/4 cup brown sugar\n3/4 cup molasses\n3/4 cup melted shortening\n2 1/2 cups flour\n1/2 teaspoon cloves\n1/2 teaspoon baking powder\n2 teaspoons soda\n2 teaspoons ginger\n1 1/2 teaspoons cinnamon\n1/2 teaspoon nutmeg\n1 cup boiling water\nAdd beaten eggs to sugar, molasses and shortening. Add dry ingredients. Add hot water. Bake in moderate oven."
  }
 ]

@@ -45,3 +45,5 @@ summary{min-height:48px;padding:11px 0;color:var(--link);font-weight:600;cursor:
 .tests button{display:flex;gap:14px;align-items:center;width:100%;text-align:start;padding:12px 0}.tests img{width:64px;height:64px;object-fit:cover;border-radius:8px;flex:none}.tests small{display:block;color:var(--soft);font-size:16px}
 .shotbox{position:relative;margin:10px 0}.shotbox img{width:100%;display:block;border-radius:8px}.shotbox i{position:absolute;background:#ffd34d73;outline:2px solid #cf3217}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:17px;margin:10px 0;border-top:1px solid var(--line);padding-top:10px}
+.lines button.h{font-weight:700;border-bottom:0;padding-top:22px}.why{margin:0 0 4px}
+.whys{margin:10px 0;padding-left:1.1em}.whys li{margin:6px 0}

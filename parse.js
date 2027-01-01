@@ -140,10 +140,31 @@
   function answer(text, first) {
     const cut = text.search(/^\W*Stellen\W*:/mi), body = (cut < 0 ? text : text.slice(0, cut)).replace(/(\S+)\s*\[\?\]/g, '(($1))'), tail = cut < 0 ? '' : text.slice(cut);
     const boxes = [...tail.matchAll(/\[\s*(\d+)\D+(\d+)\D+(\d+)\D+(\d+)\s*\]/g)].map(m => m.slice(1).map(v => Math.min(1000, +v) / 1000)).map(b => b[2] > b[0] && b[3] > b[1] ? b : null);
+    // Hinter jeder Stelle steht, warum sie geprüft werden soll
+    const whys = [...tail.matchAll(/\[\s*\d+\D+\d+\D+\d+\D+\d+\s*\][ \t:–-]*([^\n\[]*)/g)].map(m => m[1].trim().slice(0, 200));
     const list = [], flat = s => s.replace(/\(\(([^()]*)\)\)/g, '$1');
     for (const m of body.matchAll(/\(\(([^()\n]+)\)\)/g)) list.push({ t: m[1].trim(), l: flat(body.slice(0, m.index)).trim().split(/\s+/).pop(), r: flat(body.slice(m.index + m[0].length)).trim().split(/\s+/)[0] });
-    if (boxes.length === list.length) list.forEach((u, i) => { u.box = boxes[i]; });
-    const p = parse(flat(body)); return { p, boxes: place(p, list, first) };
+    const fits = boxes.length === list.length;
+    if (fits) list.forEach((u, i) => { u.box = boxes[i]; });
+    const notes = {}, kept = {}; let k = 0;
+    const s = strict(body.replace(/\(\(([^()\n]+)\)\)/g, (m, t) => { const n = first + k, u = list[k++]; if (n > 254) return t; kept[n] = u.box || null; if (fits && whys[k - 1]) notes[n] = whys[k - 1]; return A + chr(n) + t.trim() + Z; }));
+    if (s) return { p: s, boxes: kept, notes };
+    const p = parse(flat(body)); return { p, boxes: place(p, list, first), notes: {} };
+  }
+  // Hält sich die KI an die verlangte Form, wird nichts geraten: eine Zeile ist eine Zutat, eine Nummer ein Schritt
+  function strict(text) {
+    const rows = text.replace(/([a-zäöüß])\[([a-zäöüß]{1,3})\]/gi, '$1$2').split(/\r?\n/).map(l => l.replace(/[*#`]+/g, '').replace(/^\s*[-•–]\s+/, '').trim()).filter(Boolean);
+    const a = rows.findIndex(l => H_ING.test(clean(l))), b = rows.findIndex((l, i) => i > a && H_STEP.test(clean(l)));
+    if (a < 0 || a > 6 || b < 0) return null;
+    const res = { title: '', servings: '', time: '', ingredients: '', steps: '' }, ing = [], steps = [];
+    const meta = l => { const c = clean(l), p = c.match(PORT), t = c.match(TIME); if (p) res.servings ||= p[1]; else if (t && META.test(c)) res.time ||= t[1].trim(); else return false; return true; };
+    for (const l of rows.slice(0, a)) if (!meta(l) && !res.title) res.title = l.replace(/^(name( des rezepts)?|titel|rezept)\s*:\s*/i, '').replace(/[\s:.,;]+$/, '');
+    // „Zutaten zum Teig:“ ist Überschrift und Teil in einem
+    const part = l => { const r = l.replace(H_ING, '').replace(/^[\s:]+|[\s:]+$/g, ''); if (!r) return; if (!(PORT.test(r) && meta(r))) ing.push(r[0].toUpperCase() + r.slice(1) + ':'); };
+    part(rows[a]); for (const l of rows.slice(a + 1, b)) H_ING.test(clean(l)) ? part(l) : ing.push(l);
+    const rest = rows[b].replace(H_STEP, '').replace(/^[\s:.-]+/, ''), how = [...(rest ? [rest] : []), ...rows.slice(b + 1)], num = how.some(l => STEPNO.test(l));
+    for (const l of how) { const t = l.replace(STEPNO, ''); if (!num || STEPNO.test(l) || !steps.length) steps.push(t); else steps[steps.length - 1] += ' ' + t; }
+    res.ingredients = ing.join('\n'); res.steps = steps.join('\n\n'); return ing.length || steps.length ? res : null;
   }
 
   // ---------- Kochen
@@ -156,7 +177,7 @@
   function needs(step, lines) {
     const words = plain(step).split(/[^a-z0-9]+/).filter(Boolean);
     return lines.filter(l => !/:$/.test(l)).filter(l => (l.replace(/\([^)]*\)/g, '').match(/[A-ZÄÖÜ][a-zäöüß]+/g) || []).some(w => {
-      if (/^(Prise|Pck|Pkt|Päckchen|Packung|Becher|Tassen?|Dosen?|Gläser|Glas|Bund|Zehen?|Scheiben?|Stück|Stangen?|Blatt|Liter|Msp|Würfel|Zweige?|Handvoll)$/.test(w)) return false;
+      if (/^(Prise|Pck|Pkt|Päckchen|Packung|Becher|Tassen?|Dosen?|Gläser|Glas|Bund|Zehen?|Scheiben?|Stück|Stangen?|Blatt|Liter|Msp|Würfel|Zweige?|Handvoll|Esslöffel|Teelöffel|Messerspitzen?|Tropfen|Prisen|Gramm|Spritzer|Schuss|Etwas|Einige|Für|Zum|Zur)$/.test(w)) return false;
       const k = stem(plain(w)); return words.some(x => k.length < 4 ? x === k || (k === 'ei' && /^eier/.test(x)) : x.startsWith(k));
     }));
   }

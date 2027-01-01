@@ -4,20 +4,40 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 const norm = s => String(s || '').toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const { clean, spots, settle, scale } = Rezept;
 const CATS = ['Hauptgericht', 'Suppe & Salat', 'Beilage', 'Backen', 'Nachtisch', 'Frühstück', 'Getränk', 'Sonstiges'];
-const TASK = `Lies das Rezept auf dem Foto und schreibe es ab. Antworte nur mit dem Rezept als einfachem Text in genau dieser Form, ohne Einleitung und ohne Formatierung:
+const TASK = `Du überträgst ein Rezept vom Foto in ein sauberes Kochbuch. Lies zuerst alles, auch Handschrift und alte deutsche Schrift. Denke dann mit wie jemand, der viel kocht und backt, und schreibe erst danach.
+
+So gehst du vor:
+- Logik: Prüfe, ob jedes Wort und jeder Satz im Rezept Sinn ergibt, und vergleiche Zutaten und Zubereitung miteinander. Ist ein Wort verschrieben oder ergibt es keinen Sinn, schreibe das Wort, das dort gemeint ist. Beispiel: aus „Zubaten“ wird „Zutaten“, aus „die Butte“ wird „die Butter“.
+- Sprache: Korrigiere Rechtschreibung, Zeichensetzung und holprige oder abgebrochene Sätze. Der Sinn bleibt gleich. Markennamen bleiben stehen. Übersetze nichts.
+- Abkürzungen: Schreibe sie aus. Beispiele: „Päck.“ wird „Päckchen“, „Backp.“ wird „Backpulver“, „Puddingp.“ wird „Puddingpulver“, „Messersp.“ wird „Messerspitze“, „EL“ wird „Esslöffel“, „TL“ wird „Teelöffel“, „ltr“ wird „Liter“, „Min.“ wird „Minuten“, „u.“ wird „und“. Nur g, kg und ml bleiben kurz, aus „gr.“ wird „g“.
+- Zutaten: Eine Zutat pro Zeile, immer mit ihrer Menge davor. Stehen mehrere Zutaten in einer Zeile, trenne sie. Ist eine Zutat auf zwei Zeilen verteilt, füge sie zusammen. Gibt es mehrere Teile wie Teig, Creme und Verzierung, setze über jeden Teil eine eigene Zeile mit Doppelpunkt, zum Beispiel „Für den Teig:“. Fehlt eine Zutatenliste, stelle sie aus dem Text zusammen.
+- Zubereitung: Jeder Arbeitsschritt bekommt eine eigene Nummer und ein bis drei ganze Sätze. Keine Überschriften zwischen den Schritten.
+- Mengen, Zeiten und Temperaturen: Ändere, ergänze oder streiche sie nie. Wirkt eine davon unlogisch, schreibe sie so ab, wie sie dasteht, und markiere sie.
+- Erfinde nichts dazu. Stehen mehrere Rezepte auf dem Foto, nimm nur das, das am vollständigsten zu sehen ist.
+
+Markiere mit doppelten runden Klammern, zum Beispiel ((250 g)) Mehl, nur das betroffene Wort oder die betroffene Menge, wenn
+- du sie nicht sicher lesen kannst,
+- eine Menge, Zeit oder Temperatur unlogisch wirkt,
+- du ein Wort durch ein anderes ersetzt hast und etwas anderes gemeint sein könnte.
+Reine Rechtschreibfehler und ausgeschriebene Abkürzungen markierst du nicht.
+
+Antworte nur mit dem Rezept als einfachem Text in genau dieser Form, ohne Einleitung, ohne Formatierung und ohne eckige Klammern:
 
 Name des Rezepts
 Für 4 Portionen
 Dauer: 45 Minuten
 Zutaten:
+Für den Teig:
 250 g Mehl
-1 TL Salz
+1 Teelöffel Salz
+Für die Füllung:
+3 Äpfel
 Zubereitung:
 1. Erster Schritt.
 2. Zweiter Schritt.
 
-Lass Portionen oder Dauer weg, wenn sie nicht auf dem Foto stehen. Eine Zutat pro Zeile. Erfinde nichts dazu und übersetze nichts. Setze jedes Wort und jede Menge, bei der du dir nicht sicher bist, in doppelte runde Klammern, zum Beispiel ((250 g)) Mehl.`;
-const PLACES = `\n\nSchreibe danach eine Zeile „Stellen:“ und darunter für jede Klammer, in derselben Reihenfolge, wo sie auf dem Foto steht, als [ymin, xmin, ymax, xmax] mit Werten von 0 bis 1000.`;
+Lass Portionen oder Dauer weg, wenn sie nicht auf dem Foto stehen. Hat das Rezept keine Teile, lass deren Überschriften weg. Fehlt der Name, wähle einen kurzen passenden und markiere ihn.`;
+const PLACES = `\n\nSchreibe danach eine Zeile „Stellen:“ und darunter für jede Markierung, in derselben Reihenfolge, eine Zeile: zuerst wo sie auf dem Foto steht, als [ymin, xmin, ymax, xmax] mit Werten von 0 bis 1000, dahinter in höchstens zwölf Wörtern der Grund, zum Beispiel: [310, 80, 340, 210] Auf dem Blatt steht 5 kg, das ist sehr viel für 2 Eier.`;
 const GERR = { key: 'Google nimmt den Schlüssel nicht an. Bitte prüfe ihn.', quota: 'Das Gratis-Kontingent bei Google ist gerade aufgebraucht. Versuch es später noch mal.', busy: 'Gemini ist gerade nicht erreichbar. Versuch es später noch mal.', net: 'Keine Verbindung zu Google. Prüfe das Internet und ob ein Werbeblocker die Seite stört.', denied: 'Google verweigert diesem Schlüssel den Zugriff. Lege in Google AI Studio einen neuen an.', place: 'Google bietet Gemini an deinem Standort nicht an. Falls ein VPN läuft, schalte es aus.', not_granted: 'Claude darf hier nicht lesen.', rate_limited: 'Dein Claude-Kontingent ist gerade aufgebraucht. Versuch es später noch mal.', session_expired: 'Bitte melde dich neu bei Claude an.' };
 let ai = null;
 const reader = () => Gemini.usable ? (Gemini.key() ? Gemini.read : null) : ai, aiName = Gemini.usable ? 'Gemini' : 'Claude';
@@ -184,7 +204,7 @@ function discard() {
 const block = (k, label, hint, split) => {
   const list = split(draft[k]); if (!list.length) raw[k] = true;
   return `<section class="sec"><div class="row"><h2>${label}</h2>${list.length ? `<button class="link" data-raw="${k}">${raw[k] ? 'Fertig' : 'Als Text bearbeiten'}</button>` : ''}</div>${raw[k] ? `<textarea id="t-${k}" data-k="${k}" rows="${k === 'steps' ? 8 : 6}" aria-label="${label}" placeholder="${hint}">${esc(clean(draft[k]))}</textarea>`
-    : `<div class="lines ${k}">${list.map((s, i) => `<button data-line="${k}" data-i="${i}">${k === 'steps' ? `<b>${i + 1}</b>` : ''}<span>${html(s).replace(/\n/g, '<br>')}</span></button>`).join('')}</div>`}</section>`;
+    : `<div class="lines ${k}">${list.map((s, i) => `<button data-line="${k}" data-i="${i}"${k === 'ingredients' && /:$/.test(clean(s).trim()) ? ' class="h"' : ''}>${k === 'steps' ? `<b>${i + 1}</b>` : ''}<span>${html(s).replace(/\n/g, '<br>')}</span></button>`).join('')}</div>`}</section>`;
 };
 function edit(keepScroll) {
   if (!draft) return go('liste');
@@ -193,7 +213,7 @@ function edit(keepScroll) {
   const cur = list.find(s => s.n === spot), box = cur && d.unsure[cur.n];
   app.innerHTML = `<div class="wrap page"><div class="top"><button class="link" id="x">Verwerfen</button></div>
   ${hand ? panel() : ''}
-  ${cur ? `<section class="check" aria-label="Unsichere Stelle prüfen"><h2>${list.length === 1 ? '1 Stelle prüfen' : list.length + ' Stellen prüfen'}</h2><canvas id="cut" hidden></canvas>
+  ${cur ? `<section class="check" aria-label="Unsichere Stelle prüfen"><h2>${list.length === 1 ? '1 Stelle prüfen' : list.length + ' Stellen prüfen'}</h2>${box?.w ? `<p class="why">${esc(box.w)}</p>` : ''}<canvas id="cut" hidden></canvas>
     <label for="fix">${cur.before || cur.after ? `${esc(cur.before.slice(-60))}<mark>${esc(cur.text)}</mark>${esc(cur.after.slice(0, 60))}` : 'Richtig gelesen?'}</label>
     <div class="fix"><input class="t" id="fix" value="${esc(cur.text)}" autocomplete="off" autocapitalize="off" enterkeyhint="done"><button class="second" id="yes">Stimmt</button></div></section>` : ''}
   <label class="f" for="title">Name</label><input class="t name" id="title" value="${esc(clean(d.title))}" autocomplete="off" enterkeyhint="done">
@@ -259,11 +279,11 @@ async function save(e) {
 }
 // Erkanntes übernehmen; bei einer weiteren Seite wird angehängt
 const nextSpot = () => Math.max(0, ...Object.keys(draft.unsure ||= {}).map(Number), ...spots(draft).map(s => s.n)) + 1;
-function fill(p, boxes, photo) {
+function fill(p, boxes, photo, notes = {}) {
   for (const k of ['title', 'servings', 'time']) if (!draft[k] && p[k]) draft[k] = p[k];
   if (p.ingredients) draft.ingredients = [draft.ingredients.trim(), p.ingredients].filter(Boolean).join('\n');
   if (p.steps) draft.steps = [draft.steps.trim(), p.steps].filter(Boolean).join('\n\n');
-  for (const n in boxes) draft.unsure[n] = boxes[n] ? { p: photo, b: boxes[n] } : null;
+  for (const n in boxes) draft.unsure[n] = boxes[n] ? { p: photo, b: boxes[n], ...(notes[n] ? { w: notes[n] } : {}) } : null;
   draft.cat ||= Rezept.guess(clean(draft.title)); raw = {}; spot = null; keep();
 }
 const verdict = () => { const n = spots(draft).length; return n ? '' : 'Alles gelesen. Wirf noch kurz einen Blick darüber.'; };
@@ -277,7 +297,7 @@ const panel = () => `<section class="hand"><h2>Das sieht nach Handschrift aus</h
 function bindPanel() {
   if ($('#ask')) $('#ask').onclick = () => reread(hand); if ($('#setup')) $('#setup').onclick = () => go('einstellungen');
   $('#copy').onclick = () => navigator.clipboard.writeText(TASK).then(() => toast('Auftrag kopiert.'), () => { $('#raw').value = TASK; $('#raw').select(); toast('Bitte den Auftrag aus dem Feld kopieren.'); });
-  $('#split').onclick = () => { const t = $('#raw').value.trim(); if (!t || t === TASK) { $('#raw').focus(); return toast('Füge zuerst die Antwort ein.'); } const { p, boxes } = Rezept.answer(t, nextSpot()); fill(p, boxes, hand); hand = null; edit(); scrollTo(0, 0); toast(verdict() || 'Übernommen.'); };
+  $('#split').onclick = () => { const t = $('#raw').value.trim(); if (!t || t === TASK) { $('#raw').focus(); return toast('Füge zuerst die Antwort ein.'); } const { p, boxes, notes } = Rezept.answer(t, nextSpot()); fill(p, boxes, hand, notes); hand = null; edit(); scrollTo(0, 0); toast(verdict() || 'Übernommen.'); };
   $('#nohand').onclick = () => { hand = null; edit(); $('#title').focus(); };
 }
 async function askAI(id, best) {
@@ -294,9 +314,9 @@ async function reread(one) {
     const got = []; for (const p of list) got.push([p, await askAI(p, !one)]);
     if (!one) Object.assign(d, { title: '', ingredients: '', steps: '', servings: '', time: '', unsure: {} });
     for (const [p, a] of got) { // Nummern neu vergeben, damit mehrere Seiten sich nicht überschneiden
-      const base = nextSpot(), boxes = {}; let k = 0; const map = {};
-      for (const f of ['title', 'ingredients', 'steps']) a.p[f] = a.p[f].replace(Rezept.SPOT, (m, c, t) => { const n = c.charCodeAt(0) - 0xE100; map[n] ??= base + k++; boxes[map[n]] = a.boxes[n]; return '\uE000' + String.fromCharCode(0xE100 + map[n]) + t + '\uE001'; });
-      fill(a.p, boxes, p);
+      const base = nextSpot(), boxes = {}, notes = {}; let k = 0; const map = {};
+      for (const f of ['title', 'ingredients', 'steps']) a.p[f] = a.p[f].replace(Rezept.SPOT, (m, c, t) => { const n = c.charCodeAt(0) - 0xE100; map[n] ??= base + k++; boxes[map[n]] = a.boxes[n]; notes[map[n]] = a.notes[n]; return '\uE000' + String.fromCharCode(0xE100 + map[n]) + t + '\uE001'; });
+      fill(a.p, boxes, p, notes);
     }
     hand = null; handMsg = ''; busy = false; edit(); scrollTo(0, 0);
     if (one) { if (verdict()) toast(verdict()); } else toast('Neu gelesen.', 'Rückgängig', () => { if (draft === d) { Object.assign(d, old); keep(); edit(); } });
@@ -354,7 +374,7 @@ async function take() {
   else if (id) {
     hand = id;
     if (reader()) { const h = $('.wait h2'); if (h) h.textContent = `${aiName} liest genauer nach …`; $('#bar')?.removeAttribute('value');
-      try { const a = await askAI(id); fill(a.p, a.boxes, id); hand = null; msg ||= verdict(); } catch (e) { console.error(e); handMsg = why(e); } }
+      try { const a = await askAI(id); fill(a.p, a.boxes, id, a.notes); hand = null; msg ||= verdict(); } catch (e) { console.error(e); handMsg = why(e); } }
   }
   busy = false; keep(); history.replaceState(null, '', '#bearbeiten'); route(); if (msg) toast(msg);
 }
@@ -381,7 +401,7 @@ $('#restore').onchange = async e => {
       if (!S(r.title) || find(r.id)) continue;
       const photos = [], ids = {}, unsure = {};
       for (const [i, u] of (r.photos || []).entries()) { const m = /^data:image\/jpeg;base64,([\w+/=]+)$/.exec(u); if (m) { const id = await store.addPhoto(new Blob([Uint8Array.from(atob(m[1]), c => c.charCodeAt(0))], { type: 'image/jpeg' })); photos.push(id); if (r.photoIds?.[i]) ids[r.photoIds[i]] = id; } }
-      for (const k in r.unsure || {}) { const u = r.unsure[k]; if (/^\d{1,3}$/.test(k) && ids[u?.p] && Array.isArray(u.b) && u.b.length === 4 && u.b.every(Number.isFinite)) unsure[k] = { p: ids[u.p], b: u.b }; }
+      for (const k in r.unsure || {}) { const u = r.unsure[k]; if (/^\d{1,3}$/.test(k) && ids[u?.p] && Array.isArray(u.b) && u.b.length === 4 && u.b.every(Number.isFinite)) unsure[k] = { p: ids[u.p], b: u.b, ...(typeof u.w === 'string' ? { w: u.w.slice(0, 200) } : {}) }; }
       await store.put({ id: /^[a-z0-9]{6,40}$/.test(r.id) ? r.id : uid(), title: S(r.title), cat: CATS.includes(r.cat) ? r.cat : '', servings: S(r.servings), time: S(r.time), ingredients: S(r.ingredients), steps: S(r.steps), photos, unsure, created: S(r.created), updated: S(r.updated) }); n++;
     }
     toast(n ? `${n} ${n === 1 ? 'Rezept' : 'Rezepte'} eingelesen.` : 'Alle Rezepte aus der Sicherung sind schon da.');
