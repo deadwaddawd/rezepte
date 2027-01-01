@@ -10,12 +10,13 @@ const Gemini = (() => {
     if (/location is not supported/i.test(s)) return 'place';
     return status === 403 ? 'denied' : status === 429 ? 'quota' : status === 404 || status >= 500 ? 'busy' : 'other';
   };
+  const limit = body => { const s = JSON.stringify(body?.error || ''); return /PerDay/.test(s) ? ', Tageslimit' : /PerMinute/.test(s) ? ', Minutenlimit' : ''; };
   const pause = ms => new Promise(ok => setTimeout(ok, ms));
   async function once(url, opt) {
     let r; try { r = await fetch(url, { ...opt, signal: AbortSignal.timeout(60000) }); }
     catch (e) { throw /Timeout|Abort/.test(e.name) ? bad('busy', e.message, 'keine Antwort nach 60 Sekunden') : bad('net', e.message); }
     const body = await r.json().catch(() => null);
-    if (!r.ok) throw bad(sort(r.status, body), body?.error?.message, `${r.status} ${body?.error?.status || ''}`.trim());
+    if (!r.ok) throw bad(sort(r.status, body), body?.error?.message, `${r.status} ${body?.error?.status || ''}${limit(body)}`.trim());
     return body;
   }
   // Google ist öfter kurz überlastet (5xx). Ein zweiter Versuch hilft dann meist
@@ -48,7 +49,7 @@ const Gemini = (() => {
     if (lite && !hard(lite.text)) return lite;
     onHard?.();
     try { const r = await ask(BEST, parts); return lite && none(r.text) && !none(lite.text) ? lite : { ...r, lite }; }
-    catch (e) { if (lite) return { ...lite, missed: e.code }; throw e; }
+    catch (e) { if (lite) return { ...lite, missed: e.detail || e.code }; throw e; }
   }
   // Kleine Probe für beide Modelle, damit man sieht, woran es liegt
   const check = () => Promise.all([['Flash-Lite', LITE], ['3.8 Flash', BEST]].map(async ([name, m]) => { try { await ask(m, [{ text: 'Antworte nur mit: ok' }]); return { name }; } catch (e) { return { name, error: e }; } }));

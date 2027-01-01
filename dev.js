@@ -1,5 +1,6 @@
 // Testmodus: dieselbe Erkennung wie beim Aufnehmen, aber auf Beispielbildern und mit allen Zwischenergebnissen. Speichert keine Rezepte.
 const Dev = (() => {
+  const V = /v=(\d+)/.exec(document.currentScript?.src)?.[1] || '?';
   const KEY = 'testlauf', load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
   let res = load(), set = null, busy = false, own = null, K;
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(Object.entries(res).filter(([k]) => k !== 'eigenes')))); } catch {} };
@@ -11,7 +12,7 @@ const Dev = (() => {
   }
   const text = p => [p.title, p.ingredients, p.steps].filter(Boolean).join('\n\n');
   async function run(item, blob) {
-    const r = { when: Date.now() }; let t = performance.now();
+    const r = { when: Date.now(), v: V }; let t = performance.now();
     const shot = await Scan.load(blob), box = Scan.paper(shot), cut = Scan.crop(shot, box), jpg = await Scan.jpeg(cut); r.box = box;
     const pack = (p, boxes, n) => ({ text: text(p), spots: Rezept.spots(p).map(s => ({ t: s.text, b: boxes[s.n] || null })), hit: item.truth ? score(item.truth, Rezept.clean(text(p))) : null, sec: +((performance.now() - t) / 1000).toFixed(1), ...n });
     try { const o = await Scan.read(cut, () => {}), p = Rezept.parse(o.rows); r.sure = Math.round(o.sure); const bx = Rezept.place(p, o.list, 1); r.browser = pack(p, bx); } catch (e) { r.browser = { error: String(e.message || e) }; }
@@ -26,14 +27,14 @@ const Dev = (() => {
   const blobOf = async it => it.id === 'eigenes' ? own : (await fetch('test/' + it.file)).blob();
   async function cutUrl(it, box) { const c = Scan.crop(await Scan.load(await blobOf(it)), box); return URL.createObjectURL(await Scan.jpeg(c, 1000)); }
   const all = () => own ? [{ id: 'eigenes', title: 'Eigenes Foto' }, ...set] : set;
-  const line = r => !r ? 'Noch nicht getestet' : `Browser: ${r.browser.error ? 'Fehler' : r.browser.hit != null ? r.browser.hit + ' %' : 'gelesen'}${[r.lite, r.ai].filter(Boolean).map(x => `, ${nm(x)}: ${x.error ? 'Fehler' : x.hit != null ? x.hit + ' %' : 'gelesen'}`).join('')}`;
+  const line = r => !r ? 'Noch nicht getestet' : `Browser: ${r.browser.error ? 'Fehler' : r.browser.hit != null ? r.browser.hit + ' %' : 'gelesen'}${[r.lite, r.ai].filter(Boolean).map(x => `, ${nm(x)}: ${x.error ? 'Fehler' + (/\(Google meldet: (.*)\)/.exec(x.error)?.[1].replace(/^/, ' ') || '') : x.hit != null ? x.hit + ' %' : 'gelesen'}`).join('')}`;
   async function list(app) {
     if (!set) { try { set = await (await fetch('test/liste.json?v=2')).json(); } catch { set = []; } }
     const key = !!K.reader();
     app.innerHTML = `<div class="wrap page"><div class="top"><button class="link" id="b">Zurück</button></div><h1>Testmodus</h1><p>Hier siehst du, wie gut die App echte Handschriften liest. Gespeichert wird dabei kein Rezept.</p>
     ${key ? `<p>Jeder Test verbraucht eine Anfrage bei ${K.esc(K.aiName)}, schwierige Rezepte eine zweite bei der besseren KI.</p>` : '<p class="note">Ohne Gemini-Schlüssel testet die App nur die Texterkennung im Browser. <button class="link" id="k">Schlüssel eintragen</button></p>'}
     <ul class="list tests">${all().map(i => `<li><button data-i="${K.esc(i.id)}">${i.file ? `<img src="test/${K.esc(i.file)}" alt="" loading="lazy">` : ''}<span><b>${K.esc(i.title)}</b><small id="s-${K.esc(i.id)}">${K.esc(line(res[i.id]))}</small></span></button></li>`).join('')}</ul>
-    <button class="link" id="mine">Eigenes Foto testen</button>${Object.keys(res).length ? '<br><button class="link" id="copy">Ergebnisse kopieren</button>' : ''}<input id="mf" type="file" accept="image/*" hidden></div>
+    <button class="link" id="mine">Eigenes Foto testen</button>${Object.keys(res).length ? '<br><button class="link" id="copy">Ergebnisse kopieren</button>' : ''}<input id="mf" type="file" accept="image/*" hidden><p class="meta">Version ${V}</p></div>
     ${set.length ? `<div class="bar"><div><button class="main" id="run">Alle ${set.length} testen</button></div></div>` : ''}`;
     const q = s => app.querySelector(s); q('#b').onclick = () => K.go('einstellungen'); if (q('#k')) q('#k').onclick = () => K.go('einstellungen');
     for (const b of app.querySelectorAll('[data-i]')) b.onclick = () => one(app, all().find(i => i.id === b.dataset.i));
@@ -41,7 +42,10 @@ const Dev = (() => {
     if (q('#copy')) q('#copy').onclick = () => navigator.clipboard.writeText(report()).then(() => K.toast('Ergebnisse kopiert.'), () => K.toast('Kopieren hat nicht geklappt.'));
     if (q('#run')) q('#run').onclick = async e => {
       if (busy) return; busy = true; e.target.disabled = true; let n = 0;
-      for (const i of set) { if (location.hash !== '#test') break; e.target.textContent = `Bild ${++n} von ${set.length} …`; const s = q('#s-' + i.id); if (s) s.textContent = 'Wird gelesen …'; try { res[i.id] = await run(i, await blobOf(i)); keep(); if (s) s.textContent = line(res[i.id]); } catch (x) { console.error(x); if (s) s.textContent = 'Bild nicht lesbar'; } }
+      for (const i of set) {
+        // Die Gratisstufe erlaubt nur wenige Anfragen pro Minute, beim besseren Modell rund fünf
+        if (n && K.reader()) { const last = res[set[n - 1].id]?.ai, ms = last && !last.lite && !last.missed && !last.error ? 5000 : 13000; for (let t = ms / 1000; t > 0 && location.hash === '#test'; t--) { e.target.textContent = `Weiter in ${t} Sekunden`; await new Promise(ok => setTimeout(ok, Dev.tick)); } }
+        if (location.hash !== '#test') break; e.target.textContent = `Bild ${++n} von ${set.length} …`; const s = q('#s-' + i.id); if (s) s.textContent = 'Wird gelesen …'; try { res[i.id] = await run(i, await blobOf(i)); keep(); if (s) s.textContent = line(res[i.id]); } catch (x) { console.error(x); if (s) s.textContent = 'Bild nicht lesbar'; } }
       busy = false; if (location.hash === '#test' && q('#run')) list(app);
     };
   }
@@ -56,6 +60,6 @@ const Dev = (() => {
     cutUrl(it, r.box).then(u => { for (const i of app.querySelectorAll('.shotbox img')) i.src = u; }, () => {});
   }
   // Zum Weitergeben, ohne Schlüssel
-  const report = () => all().filter(i => res[i.id]).map(i => { const r = res[i.id], f = (n, x) => !x ? '' : `${n}: ${x.error || `${x.hit ?? '?'} % | unsicher: ${x.spots.map(s => s.t + (s.b ? '' : ' (ohne Ort)')).join(', ') || 'nichts'}\n${Rezept.clean(x.text)}`}`; return `## ${i.title}\nSicherheit ${r.sure}\n${r.lite ? f(nm(r.lite) + ', als schwierig erkannt', r.lite) + '\n\n' : ''}${f(nm(r.ai) + (r.ai?.missed ? ', bessere KI nicht erreichbar' : ''), r.ai)}\n\n${f('Browser', r.browser)}`; }).join('\n\n');
-  return { show(app, tools) { K = tools; return list(app); }, score, run };
+  const report = () => all().filter(i => res[i.id]).map(i => { const r = res[i.id], f = (n, x) => !x ? '' : `${n}: ${x.error || `${x.hit ?? '?'} % | unsicher: ${x.spots.map(s => s.t + (s.b ? '' : ' (ohne Ort)')).join(', ') || 'nichts'}\n${Rezept.clean(x.text)}`}`; return `## ${i.title}\nVersion ${r.v || 'vor 7'}, Sicherheit ${r.sure}\n${r.lite ? f(nm(r.lite) + ', als schwierig erkannt', r.lite) + '\n\n' : ''}${f(nm(r.ai) + (r.ai?.missed ? `, bessere KI nicht erreichbar: ${r.ai.missed}` : ''), r.ai)}\n\n${f('Browser', r.browser)}`; }).join('\n\n');
+  return { tick: 1000, show(app, tools) { K = tools; return list(app); }, score, run };
 })();
