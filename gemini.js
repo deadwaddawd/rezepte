@@ -3,20 +3,26 @@
 const Gemini = (() => {
   const API = 'https://generativelanguage.googleapis.com/v1beta/models', LITE = 'gemini-3.5-flash-lite', BEST = 'gemini-3.8-flash', K = 'gemini-schluessel';
   const key = () => { try { return localStorage.getItem(K) || ''; } catch { return ''; } };
-  const bad = (code, message) => Object.assign(new Error(message || code), { code });
+  const bad = (code, message, detail) => Object.assign(new Error(message || code), { code, detail });
   const sort = (status, body) => {
     const s = JSON.stringify(body?.error || '');
-    if (/API_KEY|API key/i.test(s) || status === 401 || status === 403) return 'key';
-    return status === 429 ? 'quota' : status === 404 || status >= 500 ? 'busy' : 'other';
+    if (/API_KEY|API key/i.test(s) || status === 401) return 'key';
+    if (/location is not supported/i.test(s)) return 'place';
+    return status === 403 ? 'denied' : status === 429 ? 'quota' : status === 404 || status >= 500 ? 'busy' : 'other';
   };
-  async function call(url, opt) {
-    let r; try { r = await fetch(url, { ...opt, signal: AbortSignal.timeout(90000) }); } catch (e) { throw bad('net', e.message); }
+  const pause = ms => new Promise(ok => setTimeout(ok, ms));
+  async function once(url, opt) {
+    let r; try { r = await fetch(url, { ...opt, signal: AbortSignal.timeout(60000) }); }
+    catch (e) { throw /Timeout|Abort/.test(e.name) ? bad('busy', e.message, 'keine Antwort nach 60 Sekunden') : bad('net', e.message); }
     const body = await r.json().catch(() => null);
-    if (!r.ok) throw bad(sort(r.status, body), body?.error?.message);
+    if (!r.ok) throw bad(sort(r.status, body), body?.error?.message, `${r.status} ${body?.error?.status || ''}`.trim());
     return body;
   }
+  // Google ist öfter kurz überlastet (5xx). Ein zweiter Versuch hilft dann meist
+  const call = (url, opt) => once(url, opt).catch(async e => { if (!/^5/.test(e.detail)) throw e; await pause(1500); return once(url, opt); });
   async function save(k) {
-    k = k.trim();
+    k = k.replace(/[\s\u200b-\u200d\u2060\ufeff]/g, '');
+    if (/[^\x21-\x7e]/.test(k)) throw bad('key');
     if (k) await call(API + '?pageSize=1', { headers: { 'x-goog-api-key': k } });
     if (k) localStorage.setItem(K, k); else localStorage.removeItem(K);
   }
@@ -36,7 +42,7 @@ const Gemini = (() => {
   // Die schnelle KI hat viel Gratis-Kontingent, die bessere nur rund 20 Anfragen am Tag. Darum liest die bessere nur schwierige Rezepte
   // oder wenn jemand ausdrücklich neu lesen lässt (best). Antwortet sie nicht, gilt das Ergebnis der schnellen.
   async function read(task, { images, best, onHard }) {
-    const parts = [{ inline_data: { mime_type: 'image/jpeg', data: await b64(images) } }, { text: task }], stop = e => e.code === 'key' || e.code === 'net';
+    const parts = [{ inline_data: { mime_type: 'image/jpeg', data: await b64(images) } }, { text: task }], stop = e => ['key', 'net', 'place'].includes(e.code);
     if (best) try { return await ask(BEST, parts); } catch (e) { if (stop(e)) throw e; return ask(LITE, parts); }
     let lite; try { lite = await ask(LITE, parts); } catch (e) { if (stop(e)) throw e; }
     if (lite && !hard(lite.text)) return lite;
@@ -44,5 +50,7 @@ const Gemini = (() => {
     try { const r = await ask(BEST, parts); return lite && none(r.text) && !none(lite.text) ? lite : { ...r, lite }; }
     catch (e) { if (lite) return { ...lite, missed: e.code }; throw e; }
   }
-  return { usable: !window.claude?.use, key, save, read };
+  // Kleine Probe für beide Modelle, damit man sieht, woran es liegt
+  const check = () => Promise.all([['Flash-Lite', LITE], ['3.8 Flash', BEST]].map(async ([name, m]) => { try { await ask(m, [{ text: 'Antworte nur mit: ok' }]); return { name }; } catch (e) { return { name, error: e }; } }));
+  return { check, usable: !window.claude?.use, key, save, read };
 })();
