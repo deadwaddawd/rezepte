@@ -1,5 +1,29 @@
 [
  {
+  "id": "haselnuss",
+  "file": "haselnuss.jpg",
+  "title": "Haselnusstorte, deutsche Handschrift",
+  "credit": "Ersetzbar, Wikimedia Commons, CC BY-SA 4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Backrezept_(20).jpg",
+  "truth": "Haselnusstorte\nTeig\n125 gr. Butter\n150 gr. Zucker\n200 gr. Mehl\n125 gr. gemahlene Haselnusskern\n2 Eier\n1 P. Vanillzucker\n1/2 P. Backpulver\netwa 1/8 Ltr. Milch\n1 Teelöffel Zitronensaft\n1 Messerspitze Bittermandelöl\n170 gr. = 30 Minuten"
+ },
+ {
+  "id": "kakao",
+  "file": "kakao.jpg",
+  "title": "Kakaoteig mit Guss, deutsche Handschrift",
+  "credit": "Ersetzbar, Wikimedia Commons, CC BY-SA 4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Backrezept_(10).jpg",
+  "truth": "2 Eßl. Kakao\n150 g Butter\n150 g Zucker (Puder)\n1 ganzes Ei\n2 Eigelb\n150 g Mehl\n5 Eßl. Milch\n1/2 P Backpulver\nTeig ca 20 Min backen lassen dann den Guß darauf geben und 10 Min backen lassen"
+ },
+ {
+  "id": "kartoffelsalat",
+  "file": "kartoffelsalat.jpg",
+  "title": "Kartoffelsalat, alte deutsche Schrift",
+  "credit": "Kochbuch von Bertha Mejer, 1899. Foto: Thirunavukkarasye-Raveendran, Wikimedia Commons, CC BY 4.0, Ausschnitt",
+  "source": "https://commons.wikimedia.org/wiki/File:Kochbuch_von_Bertha_Buch_Zwei_Kapitel_07_Salate_01.jpg",
+  "truth": "Kartoffelsalat\nZubereitung: Die Kartoffeln werden mit der Schale gekocht, dann noch heiß gepellt, in Scheiben geschnitten. Dann stellt man sich eine Remoulade her: 1 Eigelb wird zunächst tropfenweise solange mit Oel gerührt bis es anfängt dickig zu werden, dann gibt man nach und nach noch etwas Oel und Eigelb hinzu. Für 3 Eigelb rechnet man ungefähr 1/4 Ltr. Oel, inzwischen hat man Milch zum Kochen gebracht und 50 gr. Mehl dazugegeben. Sobald die Masse erkaltet ist, gibt man sie zu der 1. Masse (Majonaise), dann schmeckt man die Remoulade nach Salz, Pfeffer, Essig ab und gibt sie über die Kartoffel. Der Salat wird in Glasschalen gefüllt und mit hartgekochten Eiern, Petersilie oder Rote-Beete, Gurken, Tomaten, Sardellen, Sardinen, Lachs, Granat garniert."
+ },
+ {
   "id": "orange",
   "file": "orange.jpg",
   "title": "Orange Cake, Schreibschrift",

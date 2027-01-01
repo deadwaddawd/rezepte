@@ -27,7 +27,7 @@ const Dev = (() => {
   const all = () => own ? [{ id: 'eigenes', title: 'Eigenes Foto' }, ...set] : set;
   const line = r => !r ? 'Noch nicht getestet' : `Browser: ${r.browser.error ? 'Fehler' : r.browser.hit != null ? r.browser.hit + ' %' : 'gelesen'}${r.ai ? `, ${K.aiName}: ${r.ai.error ? 'Fehler' : r.ai.hit != null ? r.ai.hit + ' %' : 'gelesen'}` : ''}`;
   async function list(app) {
-    if (!set) { try { set = await (await fetch('test/liste.json?v=1')).json(); } catch { set = []; } }
+    if (!set) { try { set = await (await fetch('test/liste.json?v=2')).json(); } catch { set = []; } }
     const key = !!K.reader();
     app.innerHTML = `<div class="wrap page"><div class="top"><button class="link" id="b">Zurück</button></div><h1>Testmodus</h1><p>Hier siehst du, wie gut die App echte Handschriften liest. Gespeichert wird dabei kein Rezept.</p>
     ${key ? `<p>Jeder Test verbraucht eine Anfrage bei ${K.esc(K.aiName)}.</p>` : '<p class="note">Ohne Gemini-Schlüssel testet die App nur die Texterkennung im Browser. <button class="link" id="k">Schlüssel eintragen</button></p>'}
