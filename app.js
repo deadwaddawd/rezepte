@@ -81,7 +81,7 @@ function home() {
 // ---------- Einstellungen
 function settings() {
   app.innerHTML = `<div class="wrap page"><div class="top"><button class="link" id="b">Zurück</button></div><h1>Einstellungen</h1>
-  ${Gemini.usable ? `<section class="sec"><h2>Handschrift lesen</h2>${Gemini.key() ? '<p>Gemini ist eingerichtet. Handschrift und schlecht lesbare Fotos schickt die App an Google, klar Gedrucktes liest sie selbst.</p><button class="second" id="gdel">Schlüssel entfernen</button>'
+  ${Gemini.usable ? `<section class="sec"><h2>Handschrift lesen</h2>${Gemini.key() ? '<p>Gemini ist eingerichtet. Handschrift und schlecht lesbare Fotos schickt die App an Google, klar Gedrucktes liest sie selbst. Zuerst liest das schnelle Gemini, schwierige Rezepte gehen automatisch an das bessere.</p><button class="second" id="gdel">Schlüssel entfernen</button>'
     : '<p>Mit einem eigenen Schlüssel aus <a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> liest Gemini handgeschriebene Rezepte. In der Gratisstufe darf Google die Fotos zur Verbesserung seiner Produkte nutzen.</p><label class="f" for="gkey">Gemini-Schlüssel</label><input class="t" id="gkey" type="password" autocomplete="off" spellcheck="false"><p id="gmsg" role="status">Er bleibt in diesem Browser und kommt nicht in die Sicherung.</p><button class="main" id="gsave">Prüfen und speichern</button>'}</section>` : ''}
   <section class="sec"><h2>Sicherung</h2><p>${store.shared ? 'Deine Rezepte liegen in dieser Seite und sind auf jedem Gerät da, auf dem du sie öffnest.' : 'Deine Rezepte liegen nur in diesem Browser. Lade ab und zu eine Sicherung herunter, dann gehen sie nicht verloren.'}</p><div class="row">${all.length ? '<button class="second" id="save">Herunterladen</button>' : ''}<button class="second" id="load">Einlesen</button></div></section>
   <section class="sec"><h2>Testmodus</h2><p>Zeigt an Beispielen, wie gut die App Handschrift liest und wo sie unsicher ist.</p><button class="second" id="dev">Testmodus öffnen</button></section></div>`;
@@ -276,9 +276,9 @@ function bindPanel() {
   $('#split').onclick = () => { const t = $('#raw').value.trim(); if (!t || t === TASK) { $('#raw').focus(); return toast('Füge zuerst die Antwort ein.'); } const { p, boxes } = Rezept.answer(t, nextSpot()); fill(p, boxes, hand); hand = null; edit(); scrollTo(0, 0); toast(verdict() || 'Übernommen.'); };
   $('#nohand').onclick = () => { hand = null; edit(); $('#title').focus(); };
 }
-async function askAI(id) {
+async function askAI(id, best) {
   const img = await (await fetch(await store.url(id))).blob();
-  const { text } = await reader()(TASK + PLACES, { images: img.type.startsWith('image/') ? img : new Blob([img], { type: 'image/jpeg' }) });
+  const { text } = await reader()(TASK + PLACES, { images: img.type.startsWith('image/') ? img : new Blob([img], { type: 'image/jpeg' }), best, onHard: () => { const h = $('.wait h2'); if (h) h.textContent = 'Schwer zu lesen, die bessere KI schaut genauer hin …'; } });
   const a = Rezept.answer(text, nextSpot()); if (!a.p.ingredients && !a.p.steps) throw Object.assign(new Error('leer'), { code: 'empty' }); return a;
 }
 const why = e => e.code === 'empty' ? 'Auf dem Foto war kein Rezept lesbar. Versuch ein schärferes Foto.' : GERR[e.code] || 'Das Lesen hat nicht geklappt. Versuch es noch mal.';
@@ -287,7 +287,7 @@ async function reread(one) {
   if (busy) return; busy = true; const d = draft, old = structuredClone(d), list = one ? [one] : [...d.photos];
   wait(`${aiName} liest das Rezept …`);
   try {
-    const got = []; for (const p of list) got.push([p, await askAI(p)]);
+    const got = []; for (const p of list) got.push([p, await askAI(p, !one)]);
     if (!one) Object.assign(d, { title: '', ingredients: '', steps: '', servings: '', time: '', unsure: {} });
     for (const [p, a] of got) { // Nummern neu vergeben, damit mehrere Seiten sich nicht überschneiden
       const base = nextSpot(), boxes = {}; let k = 0; const map = {};

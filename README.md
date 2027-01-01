@@ -3,7 +3,7 @@
 Rezepte fotografieren, Text erkennen lassen, speichern und wiederfinden. Läuft komplett im Browser, ohne Anmeldung.
 
 - Gedruckter Text: [Tesseract.js](https://github.com/naptha/tesseract.js) im Browser, das Foto verlässt das Gerät nicht.
-- Handschrift: mit eigenem Gemini-Schlüssel (unter „Gemini einrichten“) oder über eine beliebige KI per Kopieren und Einfügen.
+- Handschrift: mit eigenem Gemini-Schlüssel (unter „Gemini einrichten“; Flash-Lite zuerst, schwierige Rezepte automatisch mit 3.8 Flash) oder über eine beliebige KI per Kopieren und Einfügen.
 - Rezepte, Fotos und Schlüssel liegen nur im Browser des Geräts. Die Sicherung ist eine JSON-Datei ohne Schlüssel.
 
 Gelbe Stellen: Was beim Lesen unsicher war, steht im Text zwischen unsichtbaren Zeichen (`parse.js`, „Unsichere Stellen“) und wird neben dem Fotoausschnitt geprüft.
